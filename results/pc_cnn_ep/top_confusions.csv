@@ -1,0 +1,16 @@
+true class,predicted as,seed 42,total,% of true class
+tabby,Egyptian cat,12,12,24.0
+frying pan,wok,12,12,24.0
+convertible,sports car,12,12,24.0
+pop bottle,beer bottle,10,10,20.0
+cash machine,pay-phone,10,10,20.0
+Egyptian cat,tabby,9,9,18.0
+beer bottle,pop bottle,9,9,18.0
+wok,frying pan,9,9,18.0
+limousine,beach wagon,9,9,18.0
+orange,lemon,9,9,18.0
+Labrador retriever,golden retriever,8,8,16.0
+beach wagon,convertible,8,8,16.0
+meat loaf,plate,8,8,16.0
+basketball,volleyball,7,7,14.0
+lakeside,seashore,7,7,14.0

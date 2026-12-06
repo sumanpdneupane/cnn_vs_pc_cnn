@@ -1,0 +1,16 @@
+true class,predicted as,seed 42,seed 21,seed 84,total,% of true class
+convertible,sports car,14,12,12,38,25.333333333333332
+beer bottle,pop bottle,11,11,13,35,23.333333333333332
+Egyptian cat,tabby,8,12,12,32,21.333333333333332
+pop bottle,beer bottle,11,11,9,31,20.666666666666668
+tabby,Egyptian cat,12,10,8,30,20.0
+lakeside,seashore,10,6,12,28,18.666666666666668
+beach wagon,convertible,10,7,11,28,18.666666666666668
+frying pan,wok,10,9,8,27,18.0
+sports car,convertible,11,8,7,26,17.333333333333332
+mantis,walking stick,8,9,7,24,16.0
+wok,frying pan,7,8,8,23,15.333333333333334
+orange,lemon,8,7,8,23,15.333333333333334
+cash machine,pay-phone,7,10,5,22,14.666666666666666
+magnetic compass,stopwatch,6,7,8,21,14.0
+basketball,volleyball,5,7,8,20,13.333333333333334
