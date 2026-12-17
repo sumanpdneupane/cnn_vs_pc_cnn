@@ -4,6 +4,8 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import nbformat
+from matplotlib.colors import to_rgb
+from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 
@@ -39,25 +41,82 @@ def save_notebook_images(notebook_path, out_dir, prefix):
     return saved
 
 
-# Validation accuracy per epoch from metrics.csv: mean of the seeds (line) and ± 1 SD (band) for every model
+# Training curves from metrics.csv. Loss = the training loss (cross-entropy with label smoothing 0.1; training: on
+# the mixed labels). Clean training = the training images without augmentation, measured at epoch 1 and every 5 epochs.
+TRAINING_PANELS = (('Acc', 'Accuracy (%)'), ('Loss', 'Loss'))
+TRAINING_SPLITS = (('Train', '--', None, 'training (augmented)'), ('Val', '-', None, 'validation'),
+                   ('Clean Train', ':', 'o', 'clean training'))
+
+
+# Every model in one panel per metric: mean of the seeds (line) and ± 1 SD (band)
 def plot_training_curves(runs, title=None, save=None):
-    fig, ax = plt.subplots(figsize=(8, 4.5), layout='constrained')
+    fig, axes = plt.subplots(1, 2, figsize=(13, 5.3), layout='constrained')
     for name, paths in runs.items():
-        table = pd.concat([pd.read_csv(path).set_index('Epoch')['Val Acc'] for path in paths], axis=1)
-        mean = table.mean(axis=1)
+        tables = [pd.read_csv(path).set_index('Epoch') for path in paths]
         color = MODEL_COLORS.get(name, '#555555')
-        if table.shape[1] > 1:
-            sd = table.std(axis=1, ddof=1)
-            ax.fill_between(mean.index, mean - sd, mean + sd, color=color, alpha=0.2, linewidth=0)
-        seeds = f'{table.shape[1]} seeds' if table.shape[1] > 1 else '1 seed'
-        ax.plot(mean.index, mean, color=color, linewidth=2, label=f'{name} ({seeds})')
-    ax.set_xlabel('Epoch')
-    ax.set_ylabel('Validation accuracy (%)')
-    ax.set_ylim(bottom=0)
-    ax.legend(frameon=False, loc='lower right')
-    style_axis(ax)
+        seeds = f'{len(tables)} seeds' if len(tables) > 1 else '1 seed'
+        for ax, (metric, _) in zip(axes, TRAINING_PANELS):
+            for split, line_style, marker, label in TRAINING_SPLITS:
+                table = pd.concat([t[f'{split} {metric}'] for t in tables], axis=1).dropna(how='all')
+                mean = table.mean(axis=1)
+                if table.shape[1] > 1:
+                    sd = table.std(axis=1, ddof=1)
+                    ax.fill_between(mean.index, mean - sd, mean + sd, color=color, alpha=0.15, linewidth=0)
+                ax.plot(mean.index, mean, color=color, linestyle=line_style, marker=marker, markersize=3,
+                        linewidth=1.8, label=f'{name} ({seeds}), {label}')
+    for ax, (_, ylabel) in zip(axes, TRAINING_PANELS):
+        ax.set_xlabel('Epoch')
+        ax.set_ylabel(ylabel)
+        style_axis(ax)
+    axes[0].set_ylim(bottom=0)
+    fig.legend(*axes[0].get_legend_handles_labels(), frameon=False, loc='outside lower center', ncols=len(runs))
     if title:
-        ax.set_title(title)
+        fig.suptitle(title, fontsize=13)
+    save_figure(fig, save)
+    plt.show()
+
+
+# A shade of a colour: amount > 0 mixes it with white (lighter), amount < 0 with black (darker)
+def _shade(color, amount):
+    rgb = np.array(to_rgb(color))
+    return tuple(rgb + (1 - rgb) * amount) if amount > 0 else tuple(rgb * (1 + amount))
+
+
+SEED_SHADES = (0.0, -0.4, 0.45)  # 1st, 2nd, 3rd seed of a model: its colour, darker, lighter
+
+
+# Every seed: one column per model (rows = accuracy, loss; the same y-axis in a row), one line per seed and split
+def plot_training_curves_seeds(runs, title=None, save=None):
+    fig, axes = plt.subplots(2, len(runs), figsize=(5 * len(runs), 8.5), sharex=True, sharey='row',
+                             layout='constrained', squeeze=False)
+    for column, (name, paths) in enumerate(runs.items()):
+        color = MODEL_COLORS.get(name, '#555555')
+        seed_handles = []
+        for k, path in enumerate(paths):
+            table = pd.read_csv(path).set_index('Epoch')
+            seed_color = _shade(color, SEED_SHADES[k % len(SEED_SHADES)])
+            seed = re.search(r'seed(\d+)', str(path))
+            seed_handles.append(Line2D([], [], color=seed_color, linewidth=2,
+                                       label=f'seed {seed.group(1)}' if seed else Path(path).parent.name))
+            for row, (metric, _) in enumerate(TRAINING_PANELS):
+                for split, line_style, marker, _ in TRAINING_SPLITS:
+                    curve = table[f'{split} {metric}'].dropna()  # clean training: measured epochs only
+                    axes[row, column].plot(curve.index, curve, color=seed_color, linestyle=line_style,
+                                           marker=marker, markersize=3, linewidth=1.5)
+        axes[0, column].set_title(name)
+        axes[0, column].legend(handles=seed_handles, frameon=False, loc='lower right')
+        axes[1, column].set_xlabel('Epoch')
+    for row, (_, ylabel) in enumerate(TRAINING_PANELS):
+        axes[row, 0].set_ylabel(ylabel)
+        for ax in axes[row]:
+            ax.tick_params(axis='y', labelleft=True)
+            style_axis(ax)
+    axes[0, 0].set_ylim(bottom=0)
+    styles = [Line2D([], [], color='#555555', linestyle=line_style, marker=marker, markersize=3, linewidth=1.5,
+                     label=label) for _, line_style, marker, label in TRAINING_SPLITS]
+    fig.legend(handles=styles, frameon=False, loc='outside lower center', ncols=len(styles))
+    if title:
+        fig.suptitle(title, fontsize=13)
     save_figure(fig, save)
     plt.show()
 

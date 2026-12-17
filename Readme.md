@@ -12,7 +12,7 @@
 | | [PCCNN vs PCCNNEP](#pccnn-vs-pccnnep) | Where each uses predictive coding: backprop (PCCNN) vs local learning (PCCNNEP) |
 | | [Experiments Chosen](#experiments-chosen) | Runs, seeds, settings, augmentation pipeline |
 | | [Evaluation](#evaluation) | Notebooks, noise, metrics, statistical tests, compute cost |
-| [**Results**](#results) | [Training](#training) | Validation accuracy per epoch, overfitting gap |
+| [**Results**](#results) | [Training](#training) | Training, validation and clean-training accuracy and loss per epoch (mean and every seed), overfitting gap |
 | | [Clean results](#clean-results) | Accuracy, loss, precision, recall, F1, confusion matrices |
 | | [Robustness under noise](#robustness-under-noise) | Accuracy, accuracy drop, RRR, loss increase, ECE |
 | | [Statistical tests](#statistical-tests) | PCCNN vs StandardCNN: t-test, McNemar, Wilcoxon, bootstrap |
@@ -447,9 +447,18 @@ All results: the best checkpoint (`best_model.pth`) of each seed, on the 10,000 
 
 ### Training
 
-<img src="figures/03_training_curves.png" width="700" alt="Validation accuracy during training">
+<img src="figures/03_training_curves.png" width="100%" alt="Training curves, mean of the seeds">
 
-*Validation accuracy per epoch (line = mean of the seeds, band = ± 1 SD).* The three models learn at almost the same speed and end at the same accuracy.
+*Accuracy and loss per epoch: training (dashed), validation (solid) and clean training (dotted, measured at epoch 1 and every 5 epochs). Line = mean of the seeds, band = ± 1 SD.*
+
+<img src="figures/03_training_curves_seeds.png" width="100%" alt="Training curves of every seed">
+
+*The same for every seed: one column per model, seeds in shades of the model's colour.*
+
+- The three models learn at almost the same speed and end at the same accuracy and loss, and the seeds of each model are almost on top of each other.
+- **Training** (augmented) accuracy is below validation, and its loss above it, because the training images are augmented and mixed (ResizeMix, RandAugment) and the training loss uses the mixed labels.
+- **Clean training** (the training images without augmentation) ends about 19 points above validation: this gap is the overfitting (Gap column below). It is about the same in all three models.
+- The loss is the training loss: cross-entropy with label smoothing 0.1. So the validation loss here (about 2.2 at the end) is higher than the loss in Clean results (about 1.5), which has no label smoothing.
 
 | Model | Seeds | Val (%) | Best val (%) | Aug. train (%) | Clean train (%) | Gap (pp) |
 |---|---|---|---|---|---|---|
