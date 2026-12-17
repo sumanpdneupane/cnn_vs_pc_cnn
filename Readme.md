@@ -221,7 +221,7 @@ Each conv: 3×3, no bias → BatchNorm → LeakyReLU (0.05). Input 3×64×64.
 
 Parameters include the BatchNorm γ, β. Receptive field in input pixels.
 
-- Training: SGD (Nesterov, momentum 0.9, lr 0.05, weight decay 1e-4), cosine schedule, label smoothing 0.1, batch 64, 100 epochs. How the model and these settings were chosen: StandardCNN Selection below.
+- Training: SGD (Nesterov, momentum 0.9, lr 0.05, weight decay 1e-4), cosine schedule per step down to 1e-5, label smoothing 0.1, gradient clipping (norm 1.0 per parameter tensor), batch 64, 100 epochs. The same for every model (`src/utils/train_model.py`). How the model and these settings were chosen: StandardCNN Selection below.
 
 | Used for | Paper |
 |---|---|
@@ -364,6 +364,10 @@ The directions are opposite: in PCCNN predictions go down and errors go up (Rao 
 | 4. Normalise | Mean and std (R, G, B) | From Settings above |
 | Loss | Mixed cross-entropy | λ · CE(own label) + (1 − λ) · CE(pasted label), label smoothing 0.1 |
 | Validation, test, clean-train check (`test_tf`) | No augmentation | RGB → tensor → normalise (mean/std from Settings). |
+
+<img src="figures/03_augmentation_examples.png" width="100%" alt="Training augmentation examples">
+
+*Training augmentation as used in every run (sample check of the StandardCNN seed-42 notebook): original training images (top row) and three augmented versions of each (crop and flip, ResizeMix on 50% of images, RandAugment). The number above an image is the label share of the pasted image (1 − λ; 0.00 = not mixed).*
 
 <img src="assets/divider.svg" width="100%" height="2" alt="">
 

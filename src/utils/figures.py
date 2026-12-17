@@ -41,6 +41,18 @@ def save_notebook_images(notebook_path, out_dir, prefix):
     return saved
 
 
+# The image output of the first code cell whose source contains `code` (e.g. a figure made in a training notebook)
+def save_cell_image(notebook_path, code, out_path):
+    for cell in nbformat.read(notebook_path, as_version=4).cells:
+        if cell.cell_type == 'code' and code in cell.source:
+            for output in cell.get('outputs', []):
+                if 'image/png' in output.get('data', {}):
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    out_path.write_bytes(base64.b64decode(output['data']['image/png']))
+                    return out_path
+    raise ValueError(f'No image output of a cell with {code!r} in {notebook_path}')
+
+
 # Training curves from metrics.csv. Loss = the training loss (cross-entropy with label smoothing 0.1; training: on
 # the mixed labels). Clean training = the training images without augmentation, measured at epoch 1 and every 5 epochs.
 TRAINING_PANELS = (('Acc', 'Accuracy (%)'), ('Loss', 'Loss'))
