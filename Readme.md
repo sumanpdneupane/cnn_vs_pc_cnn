@@ -2,15 +2,24 @@
 
 | Part | Section | What it covers |
 |---|---|---|
-| [**Start**](#start) | [Overview](#overview) | Problem, research question, hypothesis, what we do |
-| | [Installation](#installation) | Clone, install, run a notebook |
-| | [Data](#data) | Tiny ImageNet; validation images = test set |
+| [**Start**](#start) | [Overview](#overview) | Problem, research question, hypothesis, what we do, main results |
+| | [Installation](#installation) | Clone, install, train, evaluate, make the figures |
+| | [Project structure](#project-structure) | Where everything is |
+| | [Data](#data) | Tiny ImageNet; validation images = test set; data analysis (EDA) |
 | [**What the thesis uses**](#what-the-thesis-uses) | [StandardCNN](#standardcnn) | The baseline CNN |
 | | [PCCNN](#pccnn) | The predictive-coding CNN |
 | | [PCCNNEP](#pccnnep-extra-experiment) | Extra experiment: predictive coding as the learning rule (Equilibrium Propagation) |
 | | [PCCNN vs PCCNNEP](#pccnn-vs-pccnnep) | Where each uses predictive coding: backprop (PCCNN) vs local learning (PCCNNEP) |
 | | [Experiments Chosen](#experiments-chosen) | Runs, seeds, settings, augmentation pipeline |
-| | [Evaluation](#evaluation-to-do-after-training) | Noise levels, metrics, statistics |
+| | [Evaluation](#evaluation) | Notebooks, noise, metrics, statistical tests, compute cost |
+| [**Results**](#results) | [Training](#training) | Validation accuracy per epoch, overfitting gap |
+| | [Clean results](#clean-results) | Accuracy, loss, precision, recall, F1, confusion matrices |
+| | [Robustness under noise](#robustness-under-noise) | Accuracy, accuracy drop, RRR, loss increase, ECE |
+| | [Statistical tests](#statistical-tests) | PCCNN vs StandardCNN: t-test, McNemar, Wilcoxon, bootstrap |
+| | [Corruption error](#corruption-error-ce-and-mce) | CE and mCE |
+| | [Compute cost](#compute-cost) | Parameters, FLOPs, time, GPU memory, training time |
+| | [PCCNNEP results](#pccnnep-results-extra-experiment) | The extra experiment (seed 42) |
+| | [Conclusion](#conclusion) | Answer to the research question, limitations, future work |
 | [**How the choices were made**](#how-the-choices-were-made) | [StandardCNN Selection](#standardcnn-selection) | Architecture and training settings |
 | | [Model Size and Computation Cost](#model-size-and-computation-cost) | Why 2.7M and not 8M parameters or a higher-parameter model |
 | | [Augmentation Selection](#augmentation-selection) | Why ResizeMix on 50% of images |
@@ -33,6 +42,13 @@
 5. Compare the models: accuracy drop, loss increase, robustness retention, corruption error, calibration, statistical tests over the seeds, and compute cost (see Evaluation).
 
 The main model (PCCNN) uses predictive coding in inference, following Rao and Ballard (1999) and Wen et al. (2018). The extra experiment (PCCNNEP) uses predictive coding as a learning rule, following Whittington and Bogacz (2017), trained with Equilibrium Propagation (Scellier and Bengio, 2017; Laborieux et al., 2021).
+
+**Main results** (details in [Results](#results)):
+- **Clean images:** all three models are equally accurate: StandardCNN 63.92 ± 0.29%, PCCNN 63.57 ± 0.12%, PCCNNEP 63.52% (one seed). The difference is not significant.
+- **Noise lowers every model strongly.** Gaussian std 0.1: about 36% correct; salt-and-pepper 0.1: about 19%. From 0.3 on, every model is close to chance (0.5%).
+- **PCCNN vs StandardCNN:** PCCNN is about 1 point better under Gaussian noise (std 0.1 and 0.2) and 1.3–1.8 points worse under salt-and-pepper noise (0.05 and 0.1). The image-level tests (bootstrap, Wilcoxon, McNemar) find these differences; the paired t-test over the 3 seeds finds none. Over all levels the corruption error is the same (mCE 1.001).
+- **Cost:** PCCNN needs 15× the FLOPs and 23× the time of StandardCNN per test image, and 21× the training time.
+- **PCCNNEP (extra, one seed):** the opposite pattern: worse under Gaussian noise, better under salt-and-pepper noise.
 
 <img src="assets/divider.svg" width="100%" height="2" alt="">
 
@@ -63,7 +79,48 @@ pip install -r requirements.txt
 PYTHONPATH="$PWD" jupyter lab      # Windows PowerShell: $env:PYTHONPATH = (Get-Location); jupyter lab
 ```
 
-**4. Run an experiment.** Open a notebook in `experiments_in_seeds/` (see the runs table below) and run all cells. Checkpoints and `metrics.csv` are written to `checkpoints/<model>/<run>/`. To continue a stopped run, set `RESUME = True` in the first code cell. Training time per seed: see Model Size and Computation Cost below.
+**4. Train (optional, the checkpoints are included).** Open a notebook in `experiments_in_seeds/` (PCCNNEP: `archive/_04_experiments_200_classes/pc_cnn_ep/`, see the runs table in Experiments Chosen) and run all cells. Checkpoints and `metrics.csv` are written to `checkpoints/<model>/<run>/`. To continue a stopped run, set `RESUME = True` in the first code cell. Training time per run: see [Compute cost](#compute-cost).
+
+**5. Evaluate.** Run the notebooks in `noise_evaluation/` in order, 01 to 05 (see [Evaluation](#evaluation)). 01–03 test each model on clean and noisy images and save the per-image predictions in `results/<model>/`; 04 compares the models and runs the statistical tests; 05 measures the compute cost (run it only when nothing else is training). On the MacBook Pro (M3 Pro), 02 (PCCNN, 7 cycles per image) takes about 40 minutes; the others take a few minutes.
+
+**6. Make the figures.** Run `02_final_figures.ipynb` (repository root). It saves every figure of this README in `figures/` from the saved results (no model is run).
+
+<img src="assets/divider.svg" width="100%" height="2" alt="">
+
+### Project structure
+
+```
+cnn_vs_pc_cnn/
+├── 00_mac_worker_test.ipynb      Data-loader test: fastest number of workers
+├── 01_eda.ipynb                  Data analysis of Tiny ImageNet (see Data)
+├── 02_final_figures.ipynb        Saves every figure in figures/
+├── data/tiny_imagenet/           Tiny ImageNet-200 (validation images sorted into one folder per class)
+├── src/
+│   ├── dataset/                  Tiny ImageNet dataset, ResizeMix, Gaussian and salt-and-pepper noise
+│   ├── model/                    cnn.py (StandardCNN), pc_cnn.py (PCCNN)
+│   └── utils/                    Training, checkpoints, metrics.csv, evaluation, statistics, compute cost, figures
+├── experiments_in_seeds/         Training notebooks: cnn/ and pc_cnn/, seeds 42, 21, 84
+├── checkpoints/                  cnn/ and pc_cnn/: best_model.pth, latest_checkpoint.pth, metrics.csv per seed
+├── noise_evaluation/             01–05: noise evaluation of each model, comparison and statistics, compute cost
+├── results/                      CSV results of noise_evaluation/: cnn/, pc_cnn/, pc_cnn_ep/, comparison/, compute_cost/
+├── figures/                      PNG figures from 02_final_figures.ipynb (01_eda/ = figures of 01_eda.ipynb)
+├── archive/                      Model and augmentation selection runs, 10-class tests,
+│                                 PCCNNEP (model/pc_cnn_ep.py, _04_experiments_200_classes/: notebook and checkpoint)
+├── assets/                       Images of this README
+└── requirements.txt              Package versions used for all runs
+```
+
+| Code | What it does |
+|---|---|
+| `src/dataset/tiny_imagenet_dataset.py` | Tiny ImageNet dataset and class names |
+| `src/dataset/resizemix.py` | ResizeMix augmentation (training) |
+| `src/dataset/noise_and_augumentation.py` | `GaussianNoise` and `SaltPepperNoise` (test only) |
+| `src/model/cnn.py`, `src/model/pc_cnn.py` | StandardCNN and PCCNN |
+| `src/utils/train_model.py`, `checkpoint.py`, `metrics_csv.py` | Training loop, checkpoints (resume), `metrics.csv` |
+| `src/utils/evaluation.py` | Noisy images (fixed seeds), predictions, clean and robustness metrics, confusion matrices, plots |
+| `src/utils/comparison.py` | Model comparison, CE and mCE, paired t-test, McNemar, Wilcoxon, bootstrap, Holm correction |
+| `src/utils/compute_cost.py` | FLOPs, inference and training time, GPU memory, hours per run |
+| `src/utils/figures.py` | Figures of `02_final_figures.ipynb` |
 
 <img src="assets/divider.svg" width="100%" height="2" alt="">
 
@@ -77,6 +134,65 @@ PYTHONPATH="$PWD" jupyter lab      # Windows PowerShell: $env:PYTHONPATH = (Get-
 | Used for | Paper |
 |---|---|
 | Dataset | Le & Yang (2015), *Tiny ImageNet Visual Recognition Challenge* — https://cs231n.stanford.edu/reports/2015/pdfs/yle_project.pdf |
+
+#### Data analysis (EDA)
+
+[01_eda.ipynb](01_eda.ipynb) (repository root). Its figures are saved in `figures/01_eda/` by `02_final_figures.ipynb`. Some figures use the 10-class subset (the first 10 classes in `wnids.txt`, used for the 10-class test runs).
+
+| Section | Finding | Decision |
+|---|---|---|
+| 1. Splits and class balance | 500 train / 50 val images per class, perfectly balanced. Test labels are not public. | Plain accuracy is fair; the validation set is the test set. |
+| 2. 10-class subset | The first 10 classes in `wnids.txt`; every larger subset contains them. | Used for the 10-class test runs. |
+| 3. Sample images | Reel and plunger vary most (close-ups to small parts of a scene); the cat almost always fills the image. | – |
+| 4. Image format | All 120,000 images open and are 64×64; about 1.8% are grayscale. | Every transform starts with `convert_to_rgb`. |
+| 5. Normalisation | Training set: mean (R, G, B) = 0.4802, 0.4481, 0.3975; std = 0.2764, 0.2689, 0.2816. | Used in every run (`src/utils/utils.py`). |
+| 6. Object size and position | Most objects are large and centred (67% fill at least 75% of the image), but volleyball and basketball are almost always small (median 12% and 19% of the image side). | Bounding boxes are only analysed, never used in training. |
+| 7. Similar classes | Similar classes share the scene (volleyball / basketball) or the shape (reel / plunger / rocking chair). The 200 classes include 6 dog breeds, 3 cats, 10 vehicles and 3 balls. | Expect confusions between them (they appear, see [Clean results](#clean-results)). |
+| 8. Duplicates and label conflicts | 39 groups of identical images (78 of 120,000); the 7 train–val pairs all have different labels. | All images kept: nothing leaks with the same label (54 conflicting labels = 0.05% label noise). |
+| 9. MixUp and CutMix | Only 33% of MixUp draws mix the images by more than 10%; CutMix often hides small objects but keeps their label. | The final runs use ResizeMix (see [Augmentation Selection](#augmentation-selection)). |
+| 10. Object vs background colour | Only lemon and basketball differ clearly in colour from their background. | – |
+
+<img src="figures/01_eda/eda_06_object_size_and_position_bounding_boxes_1.png" width="750" alt="Object size and box centres">
+
+*Object size (longer box side as % of the image) and box centres: most objects are large and centred.*
+
+<img src="figures/01_eda/eda_07_similar_classes_1.png" width="600" alt="Volleyball vs basketball">
+
+*Similar classes: volleyball and basketball share the scene.*
+
+<details>
+<summary>All other EDA figures</summary>
+
+<img src="figures/01_eda/eda_03_sample_images_and_within_class_variety_1.png" width="600" alt="Sample images">
+
+*8 random training images per class (10-class subset).*
+
+<img src="figures/01_eda/eda_03_sample_images_and_within_class_variety_2.png" width="700" alt="Within-class variety 1">
+<img src="figures/01_eda/eda_03_sample_images_and_within_class_variety_3.png" width="700" alt="Within-class variety 2">
+<img src="figures/01_eda/eda_03_sample_images_and_within_class_variety_4.png" width="700" alt="Within-class variety 3">
+
+*Within-class variety.*
+
+<img src="figures/01_eda/eda_06_object_size_and_position_bounding_boxes_2.png" width="800" alt="Simple and complex images">
+
+*Top: simple images (object at least 75% of the image). Bottom: complex images (object below 40%, box in red).*
+
+<img src="figures/01_eda/eda_07_similar_classes_2.png" width="600" alt="Reel vs plunger">
+<img src="figures/01_eda/eda_07_similar_classes_3.png" width="600" alt="Rocking chair vs plunger">
+
+*Similar classes by shape: reel / plunger, rocking chair / plunger.*
+
+<img src="figures/01_eda/eda_08_duplicates_and_label_conflicts_all_split_1.png" width="450" alt="Train and validation duplicates">
+
+*Train ↔ validation duplicates: the same image with a different label.*
+
+<img src="figures/01_eda/eda_10_object_colour_vs_background_colour_1.png" width="700" alt="Object vs background colour">
+
+*Mean colour inside the object box vs outside it (10-class subset).*
+
+The MixUp and CutMix figure (section 9) is in [Augmentation Selection](#augmentation-selection).
+
+</details>
 
 <img src="assets/divider.svg" width="100%" height="2" alt="">
 
@@ -214,14 +330,14 @@ The directions are opposite: in PCCNN predictions go down and errors go up (Rao 
 
 ### Experiments Chosen
 
-- All 200 classes: notebooks in `experiments_in_seeds/`, checkpoints in `checkpoints/`.
+- All 200 classes: the runs below (run 39 = the chosen augmentation, see Augmentation Selection). Each run folder has `best_model.pth`, `latest_checkpoint.pth` and `metrics.csv`.
 - 10-class test runs: `archive/_03_experiments_10_classes/` (checkpoints in its `checkpoints/`).
 
-| Model | Experiments | Seeds |
-|---|---|---|
-| StandardCNN | `experiments_in_seeds/cnn/` | 42, 21, 84 |
-| PCCNN | `experiments_in_seeds/pc_cnn/` | 42, 21, 84 |
-| PCCNNEP (extra experiment) | `archive/_04_experiments_200_classes/pc_cnn_ep/` | 42 |
+| Model | Experiments (notebooks) | Checkpoints | Seeds |
+|---|---|---|---|
+| StandardCNN | `experiments_in_seeds/cnn/` | `checkpoints/cnn/39_resizemix50_seed<seed>/` | 42, 21, 84 |
+| PCCNN | `experiments_in_seeds/pc_cnn/` | `checkpoints/pc_cnn/39_resizemix50_seed<seed>/` | 42, 21, 84 |
+| PCCNNEP (extra experiment) | `archive/_04_experiments_200_classes/pc_cnn_ep/` | `archive/_04_experiments_200_classes/checkpoints/pc_cnn_ep/39_resizemix50_seed42/` | 42 |
 
 **Settings** (the same for every model; optimizer and learning rate: see StandardCNN above):
 
@@ -251,24 +367,368 @@ The directions are opposite: in PCCNN predictions go down and errors go up (Rao 
 
 <img src="assets/divider.svg" width="100%" height="2" alt="">
 
-### Evaluation (to do, after training)
+### Evaluation
 
-Every best checkpoint (`best_model.pth`, highest validation accuracy), all seeds, on the 10,000 validation images.
+How the trained models are tested. Notebooks in `noise_evaluation/`, run in order (01–03 save the per-image predictions that 04 uses). Code: `src/utils/evaluation.py`, `comparison.py`, `compute_cost.py`.
 
-- **Noise, at test only:** Gaussian (standard deviation) and salt-and-pepper (proportion of pixels set to the minimum or maximum) at 0.05, 0.1, 0.2, 0.3 and 0.5. Added in pixel range [0, 1], then clipped, then normalised. The same noisy images for every model.
-- **Clean metrics:** accuracy, loss, confusion matrix, precision, recall, F1.
-- **Robustness metrics:** accuracy drop, loss increase, RRR (noisy / clean accuracy), CE and mCE (Standard CNN as reference), ECE.
-- **Statistics:** paired by seed (CNN 42 vs PC-CNN 42, and so on): paired t-test, Wilcoxon, 95% confidence intervals. With 3 seeds these are weak on their own (Wilcoxon's smallest possible p is 0.25), so also McNemar on the 10,000 images and bootstrap confidence intervals, for each seed pair.
-- **Compute cost:** inference time, GPU memory, FLOPs, training time. Measured only when no training is running.
-- Tables use all seeds (mean ± SD). Figures for one model (confusion matrix, examples) use seed 42. PCCNNEP has one seed, so it is descriptive only.
+| Notebook | What it does | Results in |
+|---|---|---|
+| [01_cnn_noise_evaluation.ipynb](noise_evaluation/01_cnn_noise_evaluation.ipynb) | StandardCNN, seeds 42, 21, 84: predictions on clean and noisy images, clean metrics, confusion matrices, robustness metrics | `results/cnn/` |
+| [02_pc_cnn_noise_evaluation.ipynb](noise_evaluation/02_pc_cnn_noise_evaluation.ipynb) | PCCNN, seeds 42, 21, 84: the same (7 cycles at test, as in training) | `results/pc_cnn/` |
+| [03_pc_cnn_ep_noise_evaluation.ipynb](noise_evaluation/03_pc_cnn_ep_noise_evaluation.ipynb) | PCCNNEP, seed 42: the same (one feedforward pass at test) | `results/pc_cnn_ep/` |
+| [04_comparison_statistics.ipynb](noise_evaluation/04_comparison_statistics.ipynb) | The models side by side, CE and mCE, statistical tests, PCCNNEP extra | `results/comparison/` |
+| [05_compute_cost.ipynb](noise_evaluation/05_compute_cost.ipynb) | Parameters, FLOPs, inference and training time, GPU memory, hours per run | `results/compute_cost/` |
+| [02_final_figures.ipynb](02_final_figures.ipynb) (repository root) | Every figure of this README, as PNG | `figures/` |
+
+**Checkpoint and images.** The best checkpoint (`best_model.pth`, highest validation accuracy) of every seed, on all 10,000 validation images (50 per class), batch 64 as in training. Check: the clean accuracy and loss match `metrics.csv` at the best epoch.
+
+**Noise, at test only** (never in training). 11 conditions: clean, and two noise types at 0.05, 0.1, 0.2, 0.3 and 0.5:
+- **Gaussian:** random noise with that standard deviation is added to every pixel value.
+- **Salt-and-pepper:** that fraction of pixels is set to black (0) or white (1), half each, all 3 channels of the pixel.
+
+The noise is added in pixel range [0, 1] (`src/dataset/noise_and_augumentation.py`), clipped to [0, 1], then the image is normalised as in training. Every noisy image has its own fixed seed (from the noise type, level and image number), so all models are tested on exactly the same noisy images.
+
+<img src="figures/02_noise_example_0.png" width="100%" alt="Noise example: Egyptian cat">
+
+<details>
+<summary>Two more noise examples (cannon, American alligator)</summary>
+
+<img src="figures/02_noise_example_4000.png" width="100%" alt="Noise example: cannon">
+<img src="figures/02_noise_example_8000.png" width="100%" alt="Noise example: American alligator">
+
+</details>
+
+**Metrics.** Each metric per seed, then mean ± SD over the seeds.
+
+| Metric | What it is |
+|---|---|
+| Accuracy | % of images classified correctly |
+| Loss | Cross-entropy (without label smoothing) |
+| Precision, recall, F1 | Macro average over the 200 classes, in %. Recall = accuracy, because every class has 50 images. |
+| Confusion matrix | Clean images: the full 200 × 200 matrix per seed, and the most-confused classes summed over the seeds |
+| Accuracy drop | Clean − noisy accuracy, in percentage points (pp) |
+| RRR (robustness retention rate) | Noisy accuracy / clean accuracy (1 = nothing lost) |
+| Loss increase | Noisy − clean loss |
+| ECE (expected calibration error) | Gap between confidence and accuracy, 15 confidence bins, in %. Lower = better calibrated. |
+| CE, mCE (corruption error) | Errors summed over the 5 levels of one noise type / the same for StandardCNN (mean of its seeds). mCE = mean of the two noise types. Relative CE and mCE use the error increase over clean instead. Below 1 = fewer errors than StandardCNN. |
+
+**Statistical tests: PCCNN vs StandardCNN**, paired by seed (seed 42 with seed 42, and so on):
+
+| Test | On what | What it asks |
+|---|---|---|
+| Paired t-test | The accuracy of the 3 seed pairs | Is the difference larger than the variation between training runs? Little power with 3 seeds. |
+| McNemar's exact test | Each seed pair, on the same 10,000 images | Do the two models get different images right? |
+| Wilcoxon signed-rank test | The 200 per-class accuracies (mean of the seeds) | Is one model better across the classes? |
+| Bootstrap 95% confidence interval | The accuracy difference; the 10,000 images resampled 2,000 times | How large is the difference, and is 0 inside the interval? |
+
+p-values are Holm-corrected over the 11 conditions; significant = corrected p < 0.05. PCCNNEP has one seed: no t-test; McNemar, Wilcoxon and the bootstrap compare it with seed 42 of the other two models, so its results are descriptive only.
+
+**Compute cost.** The seed-42 models, each measured alone on the MacBook Pro GPU (MPS) with no training running:
+- **FLOPs per image** (conv and linear layers, 1 multiply-add = 2 FLOPs): inference, and one training step (backprop: forward + backward; PCCNNEP: all its EP phases).
+- **Inference time per image** (batch 64, median of 30 runs) and **training step time** (batch 64, median of 10 runs).
+- **Training GPU memory:** the extra memory of one training step. Approximate: on MPS, PyTorch has no peak-memory counter.
+- **Hours per run** (100 epochs, with the evaluation after each epoch): from `metrics.csv`; StandardCNN from the start and end time of the training cell in its notebooks (its `metrics.csv` has no time column).
 
 | Used for | Paper |
 |---|---|
 | CE, mCE | Hendrycks & Dietterich (2019), *Benchmarking Neural Network Robustness to Common Corruptions and Perturbations* — https://arxiv.org/abs/1903.12261 |
 | ECE | Guo et al. (2017), *On Calibration of Modern Neural Networks* — https://arxiv.org/abs/1706.04599 |
+| Paired t-test | Student (1908), *The Probable Error of a Mean*, Biometrika — https://doi.org/10.1093/biomet/6.1.1 |
 | McNemar test | McNemar (1947), *Psychometrika* — https://doi.org/10.1007/BF02295996; Dietterich (1998), *Neural Computation* — https://doi.org/10.1162/089976698300017197 |
 | Wilcoxon signed-rank test | Wilcoxon (1945), *Biometrics Bulletin* — https://doi.org/10.2307/3001968 |
 | Bootstrap confidence intervals | Efron (1979), *The Annals of Statistics* — https://doi.org/10.1214/aos/1176344552 |
+| Holm correction | Holm (1979), *A Simple Sequentially Rejective Multiple Test Procedure*, Scandinavian Journal of Statistics — https://www.jstor.org/stable/4615733 |
+
+<img src="assets/divider.svg" width="100%" height="2" alt="">
+
+## Results
+
+All results: the best checkpoint (`best_model.pth`) of each seed, on the 10,000 validation images. Mean ± SD over the 3 seeds; PCCNNEP has one seed (42), so no SD. Chance level is 0.5% (200 classes). Tables in `results/`, figures in `figures/`.
+
+### Training
+
+<img src="figures/03_training_curves.png" width="700" alt="Validation accuracy during training">
+
+*Validation accuracy per epoch (line = mean of the seeds, band = ± 1 SD).* The three models learn at almost the same speed and end at the same accuracy.
+
+| Model | Seeds | Val (%) | Best val (%) | Aug. train (%) | Clean train (%) | Gap (pp) |
+|---|---|---|---|---|---|---|
+| StandardCNN | 42, 21, 84 | 63.81 ± 0.28 | 63.92 ± 0.29 | 56.08 ± 0.04 | 83.29 ± 0.07 | 19.48 ± 0.42 |
+| PCCNN | 42, 21, 84 | 63.47 ± 0.12 | 63.57 ± 0.12 | 54.98 ± 0.18 | 82.14 ± 0.12 | 18.64 ± 0.36 |
+| PCCNNEP | 42 | 63.46 | 63.52 | 55.61 | 82.74 | 19.28 |
+
+Columns as in StandardCNN Selection (Val = mean of epochs 96–100; Aug. train, Clean train and Gap at epoch 100). Best val = the epoch saved as `best_model.pth`, between epochs 96 and 100 in every run. From the `metrics.csv` files in `checkpoints/` (PCCNNEP: `archive/_04_experiments_200_classes/checkpoints/`).
+
+<img src="assets/divider.svg" width="100%" height="2" alt="">
+
+### Clean results
+
+| Model | Accuracy (%) | Loss | Precision (%) | Recall (%) | F1 (%) |
+|---|---|---|---|---|---|
+| StandardCNN | 63.92 ± 0.29 | 1.520 ± 0.003 | 63.83 ± 0.36 | 63.92 ± 0.29 | 63.49 ± 0.30 |
+| PCCNN | 63.57 ± 0.12 | 1.549 ± 0.002 | 63.76 ± 0.18 | 63.57 ± 0.12 | 63.19 ± 0.08 |
+| PCCNNEP (seed 42) | 63.52 | 1.514 | 63.68 | 63.52 | 63.20 |
+
+Accuracy per seed (42, 21, 84): StandardCNN 64.19, 63.62, 63.95; PCCNN 63.44, 63.63, 63.65.
+
+- PCCNN is 0.35 points below StandardCNN, less than the spread between StandardCNN's own seeds (63.62–64.19). No test finds a difference (see [Statistical tests](#statistical-tests)).
+- So all three models are equally accurate on clean images, and the noise comparison starts from the same point.
+
+**Confusion matrices.** All three models confuse the same kinds of classes, as the data analysis expected (EDA section 7):
+- **In all three models:** pop bottle / beer bottle, sports car / convertible / beach wagon, Egyptian cat / tabby, frying pan / wok, seashore / lakeside, volleyball / basketball, lemon / orange.
+- **Most frequent mistakes** (StandardCNN, 150 images per class): tabby → Egyptian cat 24%, convertible → sports car 23%, pop bottle → beer bottle 21%.
+- **Hardest class:** pop bottle (28% correct in StandardCNN, 29% in PCCNN). Half of its images go to classes outside its group, so not every mistake is a similar class.
+- **In one model only:** StandardCNN Labrador / golden retriever; PCCNN mantis / walking stick / grasshopper; PCCNNEP pay-phone / cash machine and moving van / police van.
+
+<img src="figures/04_most_confused_cnn.png" width="650" alt="StandardCNN most-confused classes">
+
+*StandardCNN: the 20 most-confused classes, summed over the 3 seeds, in % of the true class. Lines separate groups of classes confused with each other.*
+
+<details>
+<summary>Full 200 × 200 confusion matrices, and the most-confused classes of PCCNN and PCCNNEP</summary>
+
+<img src="figures/04_confusion_matrix_cnn.png" width="100%" alt="StandardCNN confusion matrices">
+<img src="figures/04_confusion_matrix_pc_cnn.png" width="100%" alt="PCCNN confusion matrices">
+<img src="figures/04_confusion_matrix_pc_cnn_ep.png" width="400" alt="PCCNNEP confusion matrix">
+
+*Full matrices, one per seed: rows = true class, columns = predicted class, each row divided by its 50 images (the diagonal is the per-class accuracy).*
+
+<img src="figures/04_most_confused_pc_cnn.png" width="650" alt="PCCNN most-confused classes">
+<img src="figures/04_most_confused_pc_cnn_ep.png" width="650" alt="PCCNNEP most-confused classes">
+
+</details>
+
+Tables: `results/<model>/clean_metrics.csv`, `top_confusions.csv`, `confused_groups.csv`; all models: `results/comparison/clean_metrics.csv`.
+
+<img src="assets/divider.svg" width="100%" height="2" alt="">
+
+### Robustness under noise
+
+<img src="figures/05_accuracy_vs_noise.png" width="100%" alt="Accuracy under noise">
+
+*Accuracy against the noise level (line = mean of the seeds, band = ± 1 SD).*
+
+**Accuracy (%)**
+
+| Noise | Level | StandardCNN | PCCNN | PCCNNEP (seed 42) |
+|---|---|---|---|---|
+| Clean | – | 63.92 ± 0.29 | 63.57 ± 0.12 | 63.52 |
+| Gaussian | 0.05 | 53.62 ± 0.46 | 53.98 ± 0.45 | 52.79 |
+| Gaussian | 0.1 | 35.81 ± 0.70 | 36.83 ± 0.37 | 34.21 |
+| Gaussian | 0.2 | 10.01 ± 0.61 | 10.92 ± 0.45 | 8.62 |
+| Gaussian | 0.3 | 2.61 ± 0.52 | 2.67 ± 0.32 | 2.07 |
+| Gaussian | 0.5 | 0.82 ± 0.14 | 0.73 ± 0.21 | 0.55 |
+| Salt-and-pepper | 0.05 | 33.51 ± 0.23 | 31.72 ± 2.21 | 34.97 |
+| Salt-and-pepper | 0.1 | 19.86 ± 1.30 | 18.54 ± 1.76 | 21.95 |
+| Salt-and-pepper | 0.2 | 6.74 ± 0.65 | 6.45 ± 0.63 | 7.05 |
+| Salt-and-pepper | 0.3 | 2.72 ± 0.11 | 2.56 ± 0.04 | 2.19 |
+| Salt-and-pepper | 0.5 | 0.86 ± 0.06 | 0.85 ± 0.02 | 0.59 |
+
+- **Both noise types lower every model strongly.** Gaussian noise: from about 64% to 54% (std 0.05), 36% (0.1) and 10% (0.2). Salt-and-pepper: 33% already at 0.05 and about 19% at 0.1. From 0.3 on, every model is close to chance (0.5%). The two noise levels mean different things (standard deviation vs fraction of pixels), so the two types are not compared level by level.
+- **Gaussian, PCCNN vs StandardCNN:** PCCNN keeps about 1 point more at std 0.1 and 0.2 (36.83 vs 35.81; 10.92 vs 10.01). At std 0.1 PCCNN is better in all 3 seed pairs (+0.99, +0.38, +1.69).
+- **Salt-and-pepper, PCCNN vs StandardCNN:** PCCNN loses 1.3–1.8 points at 0.05 and 0.1 (31.72 vs 33.51; 18.54 vs 19.86). This depends on the seed: at 0.05, PCCNN seed 21 is 4.2 points lower, seed 84 1.5 lower, seed 42 0.3 higher (hence PCCNN's large SD, 2.21).
+- **Other metrics** (figure and tables below): accuracy drop, RRR and loss increase show the same picture. ECE: PCCNN is a little less calibrated on clean images (8.76% vs 7.54%) and under salt-and-pepper noise; from level 0.2 on, every model is badly calibrated (ECE 12–34%).
+
+<details>
+<summary>All robustness metrics: figure and tables (accuracy drop, RRR, loss increase, ECE)</summary>
+
+<img src="figures/05_robustness_curves.png" width="750" alt="All robustness metrics under noise">
+
+**Accuracy drop (pp)**
+
+| Noise | Level | StandardCNN | PCCNN | PCCNNEP (seed 42) |
+|---|---|---|---|---|
+| Gaussian | 0.05 | 10.30 ± 0.50 | 9.59 ± 0.56 | 10.73 |
+| Gaussian | 0.1 | 28.11 ± 0.76 | 26.75 ± 0.49 | 29.31 |
+| Gaussian | 0.2 | 53.91 ± 0.51 | 52.65 ± 0.35 | 54.90 |
+| Gaussian | 0.3 | 61.31 ± 0.45 | 60.90 ± 0.30 | 61.45 |
+| Gaussian | 0.5 | 63.10 ± 0.23 | 62.84 ± 0.23 | 62.97 |
+| Salt-and-pepper | 0.05 | 30.41 ± 0.40 | 31.85 ± 2.29 | 28.55 |
+| Salt-and-pepper | 0.1 | 44.06 ± 1.53 | 45.03 ± 1.80 | 41.57 |
+| Salt-and-pepper | 0.2 | 57.18 ± 0.94 | 57.12 ± 0.62 | 56.47 |
+| Salt-and-pepper | 0.3 | 61.20 ± 0.38 | 61.02 ± 0.10 | 61.33 |
+| Salt-and-pepper | 0.5 | 63.06 ± 0.34 | 62.73 ± 0.13 | 62.93 |
+
+**RRR (noisy / clean accuracy)**
+
+| Noise | Level | StandardCNN | PCCNN | PCCNNEP (seed 42) |
+|---|---|---|---|---|
+| Gaussian | 0.05 | 0.839 ± 0.008 | 0.849 ± 0.009 | 0.831 |
+| Gaussian | 0.1 | 0.560 ± 0.011 | 0.579 ± 0.007 | 0.539 |
+| Gaussian | 0.2 | 0.157 ± 0.009 | 0.172 ± 0.007 | 0.136 |
+| Gaussian | 0.3 | 0.041 ± 0.008 | 0.042 ± 0.005 | 0.033 |
+| Gaussian | 0.5 | 0.013 ± 0.002 | 0.011 ± 0.003 | 0.009 |
+| Salt-and-pepper | 0.05 | 0.524 ± 0.005 | 0.499 ± 0.035 | 0.551 |
+| Salt-and-pepper | 0.1 | 0.311 ± 0.021 | 0.292 ± 0.028 | 0.346 |
+| Salt-and-pepper | 0.2 | 0.106 ± 0.011 | 0.101 ± 0.010 | 0.111 |
+| Salt-and-pepper | 0.3 | 0.043 ± 0.002 | 0.040 ± 0.001 | 0.034 |
+| Salt-and-pepper | 0.5 | 0.013 ± 0.001 | 0.013 ± 0.000 | 0.009 |
+
+**Loss increase (noisy − clean cross-entropy)**
+
+| Noise | Level | StandardCNN | PCCNN | PCCNNEP (seed 42) |
+|---|---|---|---|---|
+| Gaussian | 0.05 | 0.480 ± 0.021 | 0.444 ± 0.026 | 0.482 |
+| Gaussian | 0.1 | 1.386 ± 0.017 | 1.319 ± 0.011 | 1.475 |
+| Gaussian | 0.2 | 3.142 ± 0.059 | 3.068 ± 0.069 | 3.389 |
+| Gaussian | 0.3 | 4.091 ± 0.147 | 4.045 ± 0.078 | 4.297 |
+| Gaussian | 0.5 | 4.565 ± 0.157 | 4.574 ± 0.224 | 4.529 |
+| Salt-and-pepper | 0.05 | 1.530 ± 0.011 | 1.609 ± 0.156 | 1.422 |
+| Salt-and-pepper | 0.1 | 2.388 ± 0.084 | 2.526 ± 0.206 | 2.284 |
+| Salt-and-pepper | 0.2 | 3.586 ± 0.098 | 3.744 ± 0.188 | 3.622 |
+| Salt-and-pepper | 0.3 | 4.336 ± 0.085 | 4.422 ± 0.093 | 4.510 |
+| Salt-and-pepper | 0.5 | 4.905 ± 0.134 | 4.918 ± 0.259 | 5.325 |
+
+**ECE (%)**
+
+| Noise | Level | StandardCNN | PCCNN | PCCNNEP (seed 42) |
+|---|---|---|---|---|
+| Clean | – | 7.54 ± 0.32 | 8.76 ± 0.19 | 6.55 |
+| Gaussian | 0.05 | 7.07 ± 0.51 | 8.61 ± 0.28 | 5.44 |
+| Gaussian | 0.1 | 1.54 ± 0.42 | 2.72 ± 0.27 | 2.01 |
+| Gaussian | 0.2 | 13.36 ± 2.11 | 11.83 ± 0.81 | 15.69 |
+| Gaussian | 0.3 | 18.42 ± 5.34 | 17.15 ± 2.26 | 18.06 |
+| Gaussian | 0.5 | 16.84 ± 7.20 | 19.55 ± 13.77 | 18.04 |
+| Salt-and-pepper | 0.05 | 3.17 ± 0.71 | 5.17 ± 1.64 | 3.49 |
+| Salt-and-pepper | 0.1 | 11.45 ± 1.40 | 16.32 ± 4.61 | 10.16 |
+| Salt-and-pepper | 0.2 | 26.29 ± 1.56 | 31.01 ± 6.33 | 26.26 |
+| Salt-and-pepper | 0.3 | 29.36 ± 4.60 | 31.33 ± 4.18 | 33.95 |
+| Salt-and-pepper | 0.5 | 21.84 ± 4.78 | 22.34 ± 6.68 | 33.45 |
+
+</details>
+
+Tables: `results/comparison/accuracy.csv`, `accuracy_drop.csv`, `rrr.csv`, `loss_increase.csv`, `ece.csv`; per seed: `results/<model>/summary.csv`.
+
+<img src="assets/divider.svg" width="100%" height="2" alt="">
+
+### Statistical tests
+
+PCCNN − StandardCNN (positive = PCCNN better). p-values Holm-corrected over the 11 conditions; McNemar: in how many of the 3 seed pairs the corrected p is below 0.05, and which model was better there.
+
+| Noise | Level | StandardCNN (%) | PCCNN (%) | Difference (pp) | Bootstrap 95% CI | t-test p | Wilcoxon p | McNemar: significant seed pairs |
+|---|---|---|---|---|---|---|---|---|
+| Clean | – | 63.92 | 63.57 | −0.35 | [−0.76, +0.05] | 1.0 | 1.0 | 0 / 3 |
+| Gaussian | 0.05 | 53.62 | 53.98 | +0.37 | [−0.06, +0.80] | 1.0 | 1.0 | 0 / 3 |
+| Gaussian | 0.1 | 35.81 | 36.83 | **+1.02** | [+0.59, +1.46] | 1.0 | 0.009 | 1 / 3 (PCCNN better 1) |
+| Gaussian | 0.2 | 10.01 | 10.92 | **+0.91** | [+0.60, +1.26] | 1.0 | 0.003 | 2 / 3 (PCCNN better 2) |
+| Gaussian | 0.3 | 2.61 | 2.67 | +0.06 | [−0.12, +0.23] | 1.0 | 1.0 | 2 / 3 (PCCNN better 1, StandardCNN better 1) |
+| Gaussian | 0.5 | 0.82 | 0.73 | −0.09 | [−0.19, +0.01] | 1.0 | 1.0 | 1 / 3 (StandardCNN better 1) |
+| Salt-and-pepper | 0.05 | 33.51 | 31.72 | **−1.78** | [−2.25, −1.36] | 1.0 | < 0.001 | 2 / 3 (StandardCNN better 2) |
+| Salt-and-pepper | 0.1 | 19.86 | 18.54 | **−1.32** | [−1.71, −0.93] | 1.0 | < 0.001 | 3 / 3 (PCCNN better 1, StandardCNN better 2) |
+| Salt-and-pepper | 0.2 | 6.74 | 6.45 | −0.29 | [−0.54, −0.04] | 1.0 | 0.382 | 1 / 3 (StandardCNN better 1) |
+| Salt-and-pepper | 0.3 | 2.72 | 2.56 | −0.16 | [−0.32, 0.00] | 1.0 | 1.0 | 0 / 3 |
+| Salt-and-pepper | 0.5 | 0.86 | 0.85 | −0.01 | [−0.11, +0.08] | 1.0 | 1.0 | 0 / 3 |
+
+<img src="figures/06_accuracy_difference.png" width="100%" alt="Accuracy difference PCCNN − StandardCNN">
+
+*PCCNN − StandardCNN accuracy with its bootstrap 95% CI (error bars). Above 0 = PCCNN better.*
+
+- **Clean and very strong noise (0.3, 0.5):** no difference.
+- **Gaussian std 0.1 and 0.2: PCCNN about 1 point better.** The bootstrap CI is above 0, Wilcoxon is significant (PCCNN better in 113 vs 72 classes at 0.1, 101 vs 68 at 0.2), and every significant McNemar seed pair favours PCCNN.
+- **Salt-and-pepper 0.05 and 0.1: StandardCNN 1.3–1.8 points better.** The bootstrap CI is below 0 and Wilcoxon is significant (StandardCNN better in 118 vs 78 classes at 0.05, 114 vs 65 at 0.1). McNemar is mixed: at 0.1, seed 42 favours PCCNN, seeds 21 and 84 favour StandardCNN. At 0.2 the CI is also just below 0 (−0.29), but no other test agrees.
+- **Paired t-test over the seeds: nothing significant** (smallest p before correction 0.11, Gaussian 0.1).
+- So for these trained models the differences are real across images and classes, but with 3 seeds we cannot show that they are larger than the variation between training runs.
+
+Tables: `results/comparison/tests_summary.csv`, `t_test.csv`, `mcnemar.csv`, `wilcoxon.csv`, `bootstrap.csv`.
+
+<img src="assets/divider.svg" width="100%" height="2" alt="">
+
+### Corruption error (CE and mCE)
+
+StandardCNN is the reference (= 1). Below 1 = fewer errors than StandardCNN.
+
+| Model | CE Gaussian | CE salt-and-pepper | mCE | Relative CE Gaussian | Relative CE salt-and-pepper | Relative mCE |
+|---|---|---|---|---|---|---|
+| StandardCNN (reference) | 1.000 ± 0.006 | 1.000 ± 0.005 | 1.000 ± 0.002 | 1.000 ± 0.011 | 1.000 ± 0.013 | 1.000 ± 0.008 |
+| PCCNN | 0.994 ± 0.002 | 1.008 ± 0.010 | 1.001 ± 0.006 | 0.982 ± 0.005 | 1.007 ± 0.019 | 0.994 ± 0.012 |
+| PCCNNEP (seed 42) | 1.012 | 0.993 | 1.002 | 1.012 | 0.980 | 0.996 |
+
+- PCCNN makes 0.6% fewer errors than StandardCNN under Gaussian noise and 0.8% more under salt-and-pepper noise: **mCE 1.001, overall the same.**
+- Relative mCE (only the errors added by the noise): 0.994, also within the spread between seeds.
+- CE adds up all 5 levels, and from 0.3 on every model is near chance, which pulls CE towards 1. Per level, PCCNN's lowest CE is 0.984 (Gaussian 0.1).
+
+Tables: `results/comparison/ce_mce.csv`, per level: `ce_per_condition.csv`.
+
+<img src="assets/divider.svg" width="100%" height="2" alt="">
+
+### Compute cost
+
+The seed-42 models on the MacBook Pro (Apple M3 Pro GPU, MPS). In brackets: times StandardCNN.
+
+| Measure | StandardCNN | PCCNN | PCCNNEP |
+|---|---|---|---|
+| Parameters | 2,710,376 | 2,712,744 (1.00×) | 2,710,376 (1.00×) |
+| Inference FLOPs per image | 838,279,168 | 12,563,980,288 (15.0×) | 838,279,168 (1.0×) |
+| Training FLOPs per image | 2,507,759,616 | 39,778,738,176 (15.9×) | 37,443,543,040 (14.9×) |
+| Inference time per image (ms) | 0.32 | 7.26 (22.7×) | 0.35 (1.1×) |
+| Training step, batch 64 (ms) | 68.9 | 1,614 (23.4×) | 2,194 (31.8×) |
+| Training GPU memory (MB, approximate) | 1,266 | 9,497 (7.5×) | 3,093 (2.4×) |
+| Hours per run (100 epochs) | 3.7 | 76.1 (20.6×) | 97.9 (26.5×) |
+
+<img src="figures/07_compute_cost.png" width="700" alt="Compute cost as times StandardCNN">
+
+- **PCCNN** has almost the same parameters (+2,368 rates), but each image goes through 7 extra cycles (a transposed conv down and a conv up at every layer): 15× the FLOPs and 23× the time at test, and 21× the training time.
+- **PCCNNEP** is a normal CNN at test (the same FLOPs and about the same time as StandardCNN), but its EP training (free phase, then two nudged phases with 10 sweeps) costs 15× the training FLOPs and 26.5× the training time.
+- So PCCNN's gain of about 1 point under Gaussian noise costs 15–23× more compute per test image.
+
+Tables: `results/compute_cost/compute_cost.csv`, `compute_cost_vs_standard_cnn.csv`.
+
+<img src="assets/divider.svg" width="100%" height="2" alt="">
+
+### PCCNNEP results (extra experiment)
+
+Seed 42 of all three models (PCCNNEP has one seed). Difference = PCCNNEP − the other model, with its bootstrap 95% CI.
+
+| Noise | Level | StandardCNN (%) | PCCNN (%) | PCCNNEP (%) | PCCNNEP − StandardCNN (pp) | PCCNNEP − PCCNN (pp) |
+|---|---|---|---|---|---|---|
+| Clean | – | 64.19 | 63.44 | 63.52 | −0.67 [−1.36, +0.02] | +0.08 [−0.62, +0.79] |
+| Gaussian | 0.05 | 54.00 | 54.49 | 52.79 | −1.21 [−1.95, −0.42] | −1.70 [−2.42, −0.96] |
+| Gaussian | 0.1 | 36.26 | 37.25 | 34.21 | −2.05 [−2.79, −1.25] | −3.04 [−3.80, −2.28] |
+| Gaussian | 0.2 | 10.66 | 10.46 | 8.62 | −2.04 [−2.55, −1.50] | −1.84 [−2.38, −1.31] |
+| Gaussian | 0.3 | 3.17 | 2.56 | 2.07 | −1.10 [−1.41, −0.80] | −0.49 [−0.76, −0.22] |
+| Gaussian | 0.5 | 0.97 | 0.74 | 0.55 | −0.42 [−0.61, −0.24] | −0.19 [−0.34, −0.02] |
+| Salt-and-pepper | 0.05 | 33.31 | 33.62 | 34.97 | +1.66 [+0.89, +2.46] | +1.35 [+0.59, +2.11] |
+| Salt-and-pepper | 0.1 | 18.37 | 19.45 | 21.95 | +3.58 [+2.88, +4.25] | +2.50 [+1.76, +3.21] |
+| Salt-and-pepper | 0.2 | 6.14 | 6.42 | 7.05 | +0.91 [+0.46, +1.34] | +0.63 [+0.23, +1.06] |
+| Salt-and-pepper | 0.3 | 2.68 | 2.54 | 2.19 | −0.49 [−0.76, −0.21] | −0.35 [−0.62, −0.09] |
+| Salt-and-pepper | 0.5 | 0.81 | 0.86 | 0.59 | −0.22 [−0.42, −0.02] | −0.27 [−0.45, −0.10] |
+
+- **Clean:** the same as both (CI includes 0).
+- **Gaussian:** worse than both models, by 1.2–2.1 points vs StandardCNN and 1.7–3.0 points vs PCCNN at std 0.05–0.2.
+- **Salt-and-pepper 0.05–0.2:** better than both, by 0.9–3.6 points vs StandardCNN and 0.6–2.5 points vs PCCNN.
+- So PCCNNEP shows the opposite pattern to PCCNN. With one seed this is descriptive only: under salt-and-pepper the other models' results change by up to 2.2 points (SD) between seeds, as much as some of these differences.
+
+Tables: `results/comparison/pccnnep_vs_cnn_seed42.csv`, `pccnnep_vs_pc_cnn_seed42.csv` (with Wilcoxon and McNemar).
+
+<img src="assets/divider.svg" width="100%" height="2" alt="">
+
+### Conclusion
+
+**Research question:** how do a Standard CNN and a PC-CNN differ in robustness when the Tiny ImageNet validation images get Gaussian or salt-and-pepper noise at test time?
+
+**Answer: very little, and the direction depends on the noise type.** With the same layers, training and clean accuracy (63.92% vs 63.57%):
+- Under Gaussian noise the PC-CNN is about 1 point more accurate (std 0.1 and 0.2).
+- Under salt-and-pepper noise it is 1.3–1.8 points less accurate (0.05 and 0.1).
+- Over all levels the corruption error is the same (mCE 1.001).
+- The differences are consistent across images and classes, but with 3 seeds they are not larger than the variation between training runs (paired t-test).
+- The PC-CNN costs 15–23× more compute per test image.
+
+**Hypothesis: supported in part.** Both noise types lower both models a lot, as expected. The PC-CNN behaves differently, but only by 1–2 points, and it is not more robust in general.
+
+**Limitations**
+- 3 seeds per model, so the paired t-test has little power; PCCNNEP has only 1 seed.
+- One small model (2.7M parameters) and one dataset (Tiny ImageNet, 64×64).
+- The validation images are also the test set (the test labels are not public); the same for all models.
+- Two noise types, at test only; no model was trained with noise.
+- Compute cost was measured on one Mac (MPS); the GPU memory is approximate.
+
+**Future work**
+- More seeds per model, so the paired t-test has more power.
+- A larger dataset with more images per class (Tiny ImageNet has 500 training images per class).
+- Larger models, to see whether the difference between the CNN and the PC-CNN changes with model size.
+- Other corruptions, for example blur, contrast and JPEG compression.
+- Training with noise.
+- Local learning (PCCNNEP) with more seeds.
 
 <img src="assets/divider.svg" width="100%" height="2" alt="">
 
@@ -355,14 +815,14 @@ An earlier Standard CNN had 8.0M parameters (the 10-conv model in StandardCNN Se
 
 Compute: 1 MAC = one multiply-add = 2 FLOPs; conv and linear layers only, for one 64×64 image. The mixing was not the same (8M: 25% clean, 37.5% MixUp, 37.5% CutMix; 2.7M: ResizeMix on 50% of images), so the differences are approximate. The 8M row is run 10 of the training-settings table in StandardCNN Selection above (same dropout, weight decay, learning rate and optimizer as our model); the best 8M run (weight decay 5e-4) reached 67.18.
 
-**Training time** on a MacBook Pro (Apple M3 Pro: 11-core CPU, 14-core GPU via MPS, 18 GB memory), one run at a time. 8M estimated as 2.7× the time, because it needs 2.7× the compute:
+**Training time** on a MacBook Pro (Apple M3 Pro: 11-core CPU, 14-core GPU via MPS, 18 GB memory), one run at a time. 2.7M: measured (100 epochs with the evaluation after each epoch, mean over the seeds; see [Compute cost](#compute-cost)). 8M: estimated as 2.7× the time, because it needs 2.7× the compute:
 
-| Model | Per seed (2.7M, used) | All planned runs, 2.7M (used) | All planned runs, 8M (estimated) |
+| Model | Per seed (2.7M, used) | All runs, 2.7M (used) | All runs, 8M (estimated) |
 |---|---|---|---|
-| StandardCNN, 3 seeds | about 3.7 h | ≈ 0.5 days | about 1.3 days |
-| PCCNN, 3 seeds | about 76 h (3.2 days) | ≈ 9.5 days | about 26 days |
-| PCCNNEP (extra experiment), 1 seed | about 4 days (estimated) | about 4 days | about 11 days |
-| **Total** | | **about 14 days** | **about 38 days** |
+| StandardCNN, 3 seeds | 3.7 h | 11 h (0.5 days) | about 1.3 days |
+| PCCNN, 3 seeds | 76.1 h (3.2 days) | 228 h (9.5 days) | about 26 days |
+| PCCNNEP (extra experiment), 1 seed | 97.9 h (4.1 days) | 98 h (4.1 days) | about 11 days |
+| **Total** | | **337 h (about 14 days)** | **about 38 days** |
 
 **Why the 2.7M model:**
 
@@ -381,6 +841,12 @@ Compute: 1 MAC = one multiply-add = 2 FLOPs; conv and linear layers only, for on
 How the training augmentation was chosen. Final choice: **run 39, ResizeMix on 50% of images**; its steps are in the Augmentation pipeline, under Experiments Chosen above.
 
 **How it was chosen.** The Standard CNN overfits: even with MixUp + CutMix (run 33) it gets 84% on the training images (without augmentation) but 64% on validation, a 20-point gap. So we compared mixing augmentations as regularisers. Most errors were on small or off-centre objects, so some runs target those. All runs: the Standard CNN, 100 epochs, seed 42; columns as in StandardCNN Selection. Notebooks and checkpoints: `archive/_01_z_cnn/_05_cnn/`.
+
+The data analysis (`01_eda.ipynb`, section 9) also showed why MixUp and CutMix are weak here: only 33% of MixUp draws mix the two images by more than 10%, and CutMix often covers a small object but keeps its label (for small objects, 22.7% of CutMix labels are misleading: at least half of the object is hidden but it still gets half or more of the label). ResizeMix keeps the whole pasted image and labels by area.
+
+<img src="figures/01_eda/eda_09_mixup_and_cutmix_1.png" width="550" alt="MixUp and CutMix examples">
+
+*MixUp and CutMix examples (10-class subset); soft label in each title.*
 
 | Run | Augmentation | Why we tried it | Val (%) | Aug. train (%) | Clean train (%) | Gap (pp) |
 |---|---|---|---|---|---|---|
