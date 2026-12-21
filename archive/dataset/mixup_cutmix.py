@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 
-class MixUpAugumentation:
+class MixUpAugmentation:
     def __init__(self, images, labels, alpha=0.2):
         self.alpha = alpha
         self.images = images
@@ -20,7 +20,7 @@ class MixUpAugumentation:
         return (mixed_images, labels_a, labels_b, lam, 'MixUp')
 
 
-class CutMixAugumentation:
+class CutMixAugmentation:
     def __init__(self, images, labels, alpha=1.0):
         self.alpha = alpha
         self.images = images

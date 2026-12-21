@@ -2,7 +2,7 @@ import os
 import numpy as np
 import torch
 from matplotlib import pyplot as plt
-from dataset.mixup_cutmix import MixUpAugumentation, CutMixAugumentation
+from dataset.mixup_cutmix import MixUpAugmentation, CutMixAugmentation
 
 means = [0.4802, 0.4481, 0.3975]
 stds = [0.2764, 0.2689, 0.2816]
@@ -72,10 +72,44 @@ def show_mixed_images(images, labels_a, labels_b, lam, class_names, num_show, na
     plt.tight_layout()
     plt.show()
 
+# apply_mixup and apply_cutmix: used by the early archive notebooks (_01_z_cnn/_01 to _04); restored unchanged from
+# the old src/utils.py (git 0825c39d1^), where they lived before the repository clean-up.
+def apply_mixup(images, labels, alpha=0.2):
+    batch_size = images.size(0)
+    perm = torch.randperm(batch_size, device='cpu').to('cpu')
+    lam = float(np.random.beta(alpha, alpha))
+    mixed_images = lam * images + (1.0 - lam) * images[perm]
+    labels_a = labels
+    labels_b = labels[perm]
+    return (mixed_images, labels_a, labels_b, lam, 'MixUp')
+
+
+def apply_cutmix(images, labels, alpha=1.0):
+    batch_size, _, height, width = images.shape
+    perm = torch.randperm(batch_size, device='cpu').to('cpu')
+    lam = float(np.random.beta(alpha, alpha))
+    cut_ratio = np.sqrt(1.0 - lam)
+    cut_w = int(width * cut_ratio)
+    cut_h = int(height * cut_ratio)
+    cx = int(np.random.randint(0, width))
+    cy = int(np.random.randint(0, height))
+    x1 = max(cx - cut_w // 2, 0)
+    x2 = min(cx + cut_w // 2, width)
+    y1 = max(cy - cut_h // 2, 0)
+    y2 = min(cy + cut_h // 2, height)
+    mixed_images = images.clone()
+    mixed_images[:, :, y1:y2, x1:x2] = images[perm, :, y1:y2, x1:x2]
+    patch_area = (x2 - x1) * (y2 - y1)
+    lam_adjusted = 1.0 - patch_area / float(width * height)
+    labels_a = labels
+    labels_b = labels[perm]
+    return (mixed_images, labels_a, labels_b, lam_adjusted, 'CutMix')
+
+
 def apply_mixup_or_cutmix(images, labels, mixup_prob=0.5, mixup_alpha=0.2, cutmix_alpha=1.0):
     if np.random.random() < mixup_prob:
-        return MixUpAugumentation(images, labels, alpha=mixup_alpha)
-    return CutMixAugumentation(images, labels, alpha=cutmix_alpha)
+        return MixUpAugmentation(images, labels, alpha=mixup_alpha)
+    return CutMixAugmentation(images, labels, alpha=cutmix_alpha)
 
 
 def show_mix_samples(train_dataset, train_subset, train_mix_dataset, num_images=8, num_versions=3):

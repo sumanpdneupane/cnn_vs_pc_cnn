@@ -5,7 +5,7 @@ from scipy import stats
 from src.utils.evaluation import NOISE_IDS, clean_metrics, robustness_summary, seed_table
 
 # Folder of each model's noise-evaluation results: results/<folder>/predictions_seed<seed>.csv
-MODEL_FOLDERS = {'StandardCNN': 'cnn', 'PCCNN': 'pc_cnn', 'PCCNNEP': 'pc_cnn_ep'}
+MODEL_FOLDERS = {'StandardCNN': 'cnn', 'PCCNN': 'pc_cnn'}
 
 
 # {seed: per-image predictions} of one model (written by its noise evaluation notebook)

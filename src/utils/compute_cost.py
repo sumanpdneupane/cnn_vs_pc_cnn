@@ -40,7 +40,7 @@ def median_ms(fn, device, repeats, warmup):
 
 
 # Extra GPU memory (MB) that fn needs on top of what is already on the device (the model weights): activations,
-# cycle / EP states, gradients. CUDA: peak allocated memory minus the memory before. MPS has no peak counter: the
+# the PCCNN cycle states, gradients. CUDA: peak allocated memory minus the memory before. MPS has no peak counter: the
 # memory the Metal driver holds after fn (the allocator keeps the blocks it needed) minus before, from an empty
 # cache. CPU: not measured.
 def gpu_memory_mb(fn, device):
@@ -61,10 +61,8 @@ def gpu_memory_mb(fn, device):
     return np.nan
 
 
-# One training step's gradient, as in training: BP = forward + backward of the mixed loss; EP = ep_gradients
+# One training step's gradient, as in training: forward + backward of the mixed loss (two labels and a weight)
 def training_step(model, images, labels_a, labels_b, lam, label_smoothing):
-    if model.training_method == 'ep':
-        return lambda: model.ep_gradients(images, labels_a, labels_b, lam)
     per_image_loss = nn.CrossEntropyLoss(label_smoothing=label_smoothing, reduction='none')
 
     def step():
@@ -75,17 +73,13 @@ def training_step(model, images, labels_a, labels_b, lam, label_smoothing):
     return step
 
 
-# A copy of the model for training-mode measurements (BN statistics, EP dropout masks and the loaded model stay
-# untouched)
+# A copy of the model for training-mode measurements (the loaded model and its BatchNorm statistics stay untouched)
 def training_copy(model, device):
-    copied = copy.deepcopy(model).to(device).train()
-    if model.training_method == 'ep':
-        copied.dropout_generator = torch.Generator().manual_seed(0)
-    return copied
+    return copy.deepcopy(model).to(device).train()
 
 
 # FLOPs per image (conv and linear layers, multiply and add counted separately: 1 MAC = 2 FLOPs), on the CPU:
-# inference (eval mode, as at test) and one training step (BP: forward + backward; EP: all its phases)
+# inference (eval mode, as at test) and one training step (forward + backward)
 def flops_per_image(model, images, labels_a, labels_b, lam, label_smoothing):
     images, labels_a, labels_b, lam = images.cpu(), labels_a.cpu(), labels_b.cpu(), lam.cpu()
     model = copy.deepcopy(model).cpu().eval()

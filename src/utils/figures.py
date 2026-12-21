@@ -1,15 +1,15 @@
 import base64
 import re
+import warnings
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import nbformat
-from matplotlib.colors import to_rgb
 from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 
-from src.utils.evaluation import MODEL_COLORS, NOISE_IDS, NOISE_LABELS, save_figure
+from src.utils.evaluation import METRIC_LABELS, MODEL_COLORS, NOISE_IDS, NOISE_LABELS, save_figure
 
 
 def style_axis(ax):
@@ -19,11 +19,18 @@ def style_axis(ax):
         ax.spines[side].set_visible(False)
 
 
+# Read a notebook without the nbformat warning about cells without an id (older notebooks; the file is not changed)
+def _read_notebook(path):
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        return nbformat.read(path, as_version=4)
+
+
 # Every image output of a notebook saved as PNG: <prefix>_<section number>_<section title>_<k>.png
 def save_notebook_images(notebook_path, out_dir, prefix):
     out_dir.mkdir(parents=True, exist_ok=True)
     section, counts, saved = 'start', {}, []
-    for cell in nbformat.read(notebook_path, as_version=4).cells:
+    for cell in _read_notebook(notebook_path).cells:
         if cell.cell_type == 'markdown':
             headings = [line for line in cell.source.splitlines() if line.startswith('## ')]
             if headings:
@@ -43,7 +50,7 @@ def save_notebook_images(notebook_path, out_dir, prefix):
 
 # The image output of the first code cell whose source contains `code` (e.g. a figure made in a training notebook)
 def save_cell_image(notebook_path, code, out_path):
-    for cell in nbformat.read(notebook_path, as_version=4).cells:
+    for cell in _read_notebook(notebook_path).cells:
         if cell.cell_type == 'code' and code in cell.source:
             for output in cell.get('outputs', []):
                 if 'image/png' in output.get('data', {}):
@@ -88,28 +95,27 @@ def plot_training_curves(runs, title=None, save=None):
     plt.show()
 
 
-# A shade of a colour: amount > 0 mixes it with white (lighter), amount < 0 with black (darker)
-def _shade(color, amount):
-    rgb = np.array(to_rgb(color))
-    return tuple(rgb + (1 - rgb) * amount) if amount > 0 else tuple(rgb * (1 + amount))
+# Fixed colour and marker per seed in the per-seed figures: the same seed looks the same in every figure. Green,
+# orange and sky blue: other shades than the model colours (dark blue, orange-red) and colour-blind safe (OKLab distance
+# >= 14 between any two under protanopia, deuteranopia and tritanopia); the markers tell them apart without colour too.
+SEED_COLORS = {42: '#2E8B57', 21: '#E69F00', 84: '#56B4E9'}
+SEED_MARKERS = {42: 'o', 21: 's', 84: '^'}
 
 
-SEED_SHADES = (0.0, -0.4, 0.45)  # 1st, 2nd, 3rd seed of a model: its colour, darker, lighter
-
-
-# Every seed: one column per model (rows = accuracy, loss; the same y-axis in a row), one line per seed and split
+# Every seed: one column per model (rows = accuracy, loss; the same y-axis in a row), one line per seed and split.
+# Seeds in their own colours (SEED_COLORS); the line style shows the split (training, validation, clean training).
 def plot_training_curves_seeds(runs, title=None, save=None):
     fig, axes = plt.subplots(2, len(runs), figsize=(5 * len(runs), 8.5), sharex=True, sharey='row',
                              layout='constrained', squeeze=False)
     for column, (name, paths) in enumerate(runs.items()):
-        color = MODEL_COLORS.get(name, '#555555')
         seed_handles = []
         for k, path in enumerate(paths):
             table = pd.read_csv(path).set_index('Epoch')
-            seed_color = _shade(color, SEED_SHADES[k % len(SEED_SHADES)])
-            seed = re.search(r'seed(\d+)', str(path))
+            found = re.search(r'seed(\d+)', str(path))
+            seed = int(found.group(1)) if found else None
+            seed_color = SEED_COLORS.get(seed, list(SEED_COLORS.values())[k % len(SEED_COLORS)])
             seed_handles.append(Line2D([], [], color=seed_color, linewidth=2,
-                                       label=f'seed {seed.group(1)}' if seed else Path(path).parent.name))
+                                       label=f'seed {seed}' if found else Path(path).parent.name))
             for row, (metric, _) in enumerate(TRAINING_PANELS):
                 for split, line_style, marker, _ in TRAINING_SPLITS:
                     curve = table[f'{split} {metric}'].dropna()  # clean training: measured epochs only
@@ -129,6 +135,32 @@ def plot_training_curves_seeds(runs, title=None, save=None):
     fig.legend(handles=styles, frameon=False, loc='outside lower center', ncols=len(styles))
     if title:
         fig.suptitle(title, fontsize=13)
+    save_figure(fig, save)
+    plt.show()
+
+
+# One metric against the noise level for every seed of one model: one line per seed (no mean or SD), one panel per
+# noise type, clean at the left. summaries: {seed: robustness_summary}
+def plot_metric_per_seed(summaries, metric, model_name, title=None, save=None):
+    fig, axes = plt.subplots(1, len(NOISE_IDS), figsize=(11, 3.8), layout='constrained', sharey=True)
+    for k, (seed, summary) in enumerate(summaries.items()):
+        values = summary.set_index(['noise', 'level'])[metric]
+        clean = values.loc[('clean', 0.0)]
+        color = SEED_COLORS.get(seed, list(SEED_COLORS.values())[k % len(SEED_COLORS)])
+        marker = SEED_MARKERS.get(seed, list(SEED_MARKERS.values())[k % len(SEED_MARKERS)])
+        for ax, noise in zip(axes, NOISE_IDS):
+            noisy = values.loc[noise]
+            x = np.r_[0.0, noisy.index.to_numpy(dtype=float)]
+            ax.plot(x, np.r_[clean, noisy.to_numpy()], color=color, marker=marker, markersize=6, linewidth=2.2,
+                    label=f'seed {seed}')
+            ax.set_xticks(x, ['clean'] + [f'{level:g}' for level in x[1:]])
+    for ax, noise in zip(axes, NOISE_IDS):
+        ax.set_xlabel(NOISE_LABELS[noise])
+        ax.tick_params(axis='y', labelleft=True)
+        style_axis(ax)
+    axes[0].set_ylabel(METRIC_LABELS.get(metric, metric))
+    axes[0].legend(frameon=False)
+    fig.suptitle(title or f'{model_name}: {METRIC_LABELS.get(metric, metric)} of every seed', fontsize=12)
     save_figure(fig, save)
     plt.show()
 

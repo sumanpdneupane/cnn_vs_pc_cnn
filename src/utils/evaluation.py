@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader
 from torchvision import transforms
 from tqdm.auto import tqdm
 
-from src.dataset.noise_and_augumentation import GaussianNoise, SaltPepperNoise
+from src.dataset.noise import GaussianNoise, SaltPepperNoise
 from src.dataset.tiny_imagenet_dataset import TinyImageNetDataset
 from src.utils.utils import means, stds
 
@@ -72,12 +72,6 @@ def make_batch(images, start, noise='clean', level=0.0):
     mean = torch.tensor(means).view(1, 3, 1, 1)
     std = torch.tensor(stds).view(1, 3, 1, 1)
     return (noisy_images(images, start, noise, level) - mean) / std
-
-
-# Several images (one figure each) at every noise level
-def show_noise_examples(images, labels, class_names, indices=(0, 7201, 9801), levels=NOISE_LEVELS):
-    for index in indices:
-        show_noise_example(images, labels, class_names, index, levels)
 
 
 # One image at every noise level: row 1 Gaussian (std), row 2 salt-and-pepper (fraction of pixels)
@@ -263,22 +257,6 @@ def plot_confusion_subset(matrix, class_names, groups, title, gamma=0.5, save=No
     plt.show()
 
 
-# Per class of each group, in % of its images: correct, predicted as another class of the same group,
-# predicted as any of the other classes; plus the group class it is most often confused with
-def confused_groups_table(matrix, class_names, groups):
-    rows = []
-    for number, group in enumerate(groups, start=1):
-        for c in group:
-            n = matrix[c].sum()
-            others = [g for g in group if g != c]
-            main = max(others, key=lambda g: matrix[c, g])
-            correct, in_group = 100 * matrix[c, c] / n, 100 * matrix[c, others].sum() / n
-            rows.append({'group': number, 'class': class_names[c], 'correct %': correct,
-                         'same group %': in_group, 'other classes %': 100 - correct - in_group,
-                         'most confused with': f'{class_names[main]} ({100 * matrix[c, main] / n:.0f}%)'})
-    return pd.DataFrame(rows)
-
-
 # One metric per condition: a column per seed, then mean and SD over the seeds
 def seed_table(summaries, metric):
     table = pd.concat({f'seed {seed}': s.set_index(['noise', 'level'])[metric] for seed, s in summaries.items()},
@@ -289,7 +267,7 @@ def seed_table(summaries, metric):
 
 
 # Fixed colour per model (Okabe-Ito, colour-blind safe): the colour follows the model in every figure
-MODEL_COLORS = {'StandardCNN': '#0072B2', 'PCCNN': '#D55E00', 'PCCNNEP': '#009E73'}
+MODEL_COLORS = {'StandardCNN': '#0072B2', 'PCCNN': '#D55E00'}
 METRIC_LABELS = {'accuracy': 'Accuracy (%)', 'accuracy_drop': 'Accuracy drop (pp)', 'rrr': 'RRR',
                  'loss': 'Loss (cross-entropy)', 'loss_increase': 'Loss increase', 'ece': 'ECE (%)'}
 NOISE_LABELS = {'gaussian': 'Gaussian noise (std)', 'salt_pepper': 'Salt-and-pepper noise (fraction of pixels)'}
@@ -331,59 +309,3 @@ def plot_robustness_curves(results, metrics=('accuracy', 'accuracy_drop', 'rrr',
         fig.suptitle(title, fontsize=13)
     save_figure(fig, save)
     plt.show()
-
-
-METRIC_DIGITS = {'accuracy': 2, 'accuracy_drop': 2, 'rrr': 3, 'loss': 3, 'loss_increase': 3, 'ece': 2}
-
-
-# Interactive version of plot_robustness_curves (Plotly): hover a point to see the mean ± SD and every seed's value
-def plot_robustness_curves_interactive(results, metrics=('accuracy', 'accuracy_drop', 'rrr', 'loss_increase', 'ece'),
-                                       title=None):
-    import plotly.graph_objects as go
-    from plotly.subplots import make_subplots
-
-    noises = list(NOISE_IDS)
-    fig = make_subplots(rows=len(metrics), cols=len(noises), shared_yaxes=True, horizontal_spacing=0.05,
-                        vertical_spacing=0.05, column_titles=[NOISE_LABELS[noise] for noise in noises])
-    for name, summaries in results.items():
-        color = MODEL_COLORS.get(name, '#555555')
-        band = 'rgba({}, {}, {}, 0.2)'.format(*(int(color[i:i + 2], 16) for i in (1, 3, 5)))
-        for row, metric in enumerate(metrics, start=1):
-            table = seed_table(summaries, metric)
-            seed_columns = [c for c in table.columns if c.startswith('seed')]
-            clean = table.loc[('clean', 0.0)]
-            digits = METRIC_DIGITS.get(metric, 3)
-            for col, noise in enumerate(noises, start=1):
-                noisy = table.loc[noise]
-                x = np.r_[0.0, noisy.index.to_numpy(dtype=float)]
-                mean, sd = np.r_[clean['mean'], noisy['mean']], np.r_[clean['sd'], noisy['sd']]
-                seeds = np.vstack([clean[seed_columns].to_numpy(dtype=float),
-                                   noisy[seed_columns].to_numpy(dtype=float)])
-                names = ['clean'] + [f'{NOISE_LABELS[noise].split(" noise")[0]} {level:g}' for level in x[1:]]
-                if len(seed_columns) > 1:
-                    text = [f'{label}<br>{METRIC_LABELS.get(metric, metric)}: {m:.{digits}f} ± {s:.{digits}f}<br>'
-                            + '<br>'.join(f'{c}: {v:.{digits}f}' for c, v in zip(seed_columns, values))
-                            for label, m, s, values in zip(names, mean, sd, seeds)]
-                    fig.add_trace(go.Scatter(x=x, y=mean + sd, mode='lines', line=dict(width=0), hoverinfo='skip',
-                                             showlegend=False, legendgroup=name), row=row, col=col)
-                    fig.add_trace(go.Scatter(x=x, y=mean - sd, mode='lines', line=dict(width=0), fill='tonexty',
-                                             fillcolor=band, hoverinfo='skip', showlegend=False, legendgroup=name),
-                                  row=row, col=col)
-                else:  # one seed: its value, no SD band
-                    text = [f'{label}<br>{METRIC_LABELS.get(metric, metric)} ({seed_columns[0]}): {m:.{digits}f}'
-                            for label, m in zip(names, mean)]
-                fig.add_trace(go.Scatter(x=x, y=mean, mode='lines+markers', name=name, legendgroup=name,
-                                         showlegend=row == 1 and col == 1, line=dict(color=color, width=2),
-                                         marker=dict(size=8), text=text,
-                                         hovertemplate=f'<b>{name}</b><br>%{{text}}<extra></extra>'),
-                              row=row, col=col)
-            fig.update_yaxes(title_text=METRIC_LABELS.get(metric, metric), row=row, col=1)
-    levels = (0.0,) + tuple(NOISE_LEVELS)
-    fig.update_xaxes(tickvals=levels, ticktext=['clean'] + [f'{level:g}' for level in levels[1:]],
-                     range=[-0.02, max(levels) + 0.02], showgrid=True, gridcolor='#e6e6e6')
-    fig.update_yaxes(rangemode='tozero', showgrid=True, gridcolor='#e6e6e6')
-    fig.update_layout(template='plotly_white', height=250 * len(metrics) + 120, title=title,
-                      showlegend=len(results) > 1, hovermode='closest', hoverlabel=dict(bgcolor='white'),
-                      legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='right', x=1),
-                      margin=dict(l=70, r=30, t=110, b=50))
-    fig.show()
