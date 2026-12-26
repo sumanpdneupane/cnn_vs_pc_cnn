@@ -810,7 +810,6 @@ Tables: `results/compute_cost/compute_cost.csv`, `compute_cost_vs_standard_cnn.c
 - Larger models, to see whether the difference between the CNN and the PC-CNN changes with model size.
 - Other corruptions, for example blur, contrast and JPEG compression.
 - Training with noise.
-- Local learning: train the same CNN with a local learning rule (for example Equilibrium Propagation) instead of backpropagation, and test whether that changes robustness to noise.
 
 <img src="assets/divider.svg" width="100%" height="2" alt="">
 
