@@ -26,7 +26,7 @@
 
 ### Overview
 
-**Problem.** Image classifiers are usually tested on clean images, but real images are often noisy (poor light, low-quality cameras, compression, sensor noise). Noise and other corruptions can make a network wrong, so clean accuracy alone does not show how reliable a model is. A Predictive-Coding CNN (PC-CNN) corrects its features with top-down predictions and bottom-up prediction errors over several steps (iterative inference), which may help with noisy images. But there is little direct comparison of a Standard CNN and a PC-CNN with the same structure, both trained without noise and tested under controlled noise.
+**Problem.** Image classifiers are usually tested on clean images, but real images are often noisy (poor light, low-quality cameras, compression, sensor noise). Noise and other corruptions can make a network wrong, so clean accuracy alone does not show how reliable a model is. A predictive coding CNN corrects its features with top-down predictions and bottom-up prediction errors over several steps (iterative inference), which may help with noisy images. But there is little direct comparison of a standard CNN and a predictive coding CNN with the same structure, both trained without noise and tested under controlled noise.
 
 **Research question.** How do Standard CNN and Predictive Coding CNN models differ in image classification robustness when Tiny ImageNet validation images are affected by controlled Gaussian noise and Salt-and-Pepper noise during testing?
 
@@ -34,10 +34,10 @@
 
 It is tested in three parts:
 1. **Noise:** noise lowers the results of both models.
-2. **A difference:** the PC-CNN behaves differently from the Standard CNN under noise.
-3. **The reason:** the difference comes from the PC-CNN's prediction-error correction and iterative inference (its 7 cycles).
+2. **A difference:** PCCNN behaves differently from StandardCNN under noise.
+3. **The reason:** the difference comes from PCCNN's prediction error correction and iterative inference (its 7 cycles).
 
-**Why the hypothesis has no direction** (it does not say which model is more robust): earlier work points both ways. Predictive-coding feedback added to feedforward CNNs made them more robust to noise and other corruptions (Choksi et al., 2021; Alamia et al., 2021), but in Predify the mean corruption error over all corruptions did not improve with its default settings, and most changes to a network's architecture improve corruption robustness mainly through clean accuracy (Hendrycks & Dietterich, 2019). A CNN and a PC-CNN with the same layers, both trained from scratch for classification only, had not been compared, so the direction was left open.
+**Why the hypothesis has no direction** (it does not say which model is more robust): earlier work points both ways. Predictive-coding feedback added to feedforward CNNs made them more robust to noise and other corruptions (Choksi et al., 2021; Alamia et al., 2021), but in Predify the mean corruption error over all corruptions did not improve with its default settings, and most changes to a network's architecture improve corruption robustness mainly through clean accuracy (Hendrycks & Dietterich, 2019). A standard CNN and a predictive coding CNN with the same layers, both trained from scratch for classification only, had not been compared, so the direction was left open.
 
 **Aim.** The main aim of this project is to analyze the robustness of Standard CNN and Predictive Coding CNN models for image classification on the Tiny ImageNet dataset under Gaussian noise and Salt-and-Pepper noise.
 
@@ -54,7 +54,7 @@ It is tested in three parts:
 
 **Scope.** This project is limited to image classification using the Tiny ImageNet dataset. It focuses on analyzing the robustness of Standard CNN and Predictive Coding CNN models under Gaussian noise and Salt-and-Pepper noise. This project will not cover image reconstruction, object detection, image segmentation, or image generation.
 
-PCCNN uses predictive coding in inference, following Rao and Ballard (1999) and Wen et al. (2018). Like the Standard CNN, it is trained with backpropagation, applied through its cycles (Wen et al., 2018), so the two models differ only in inference.
+PCCNN uses predictive coding in inference, following Rao and Ballard (1999) and Wen et al. (2018). Like StandardCNN, it is trained with backpropagation, applied through its cycles (Wen et al., 2018), so the two models differ only in inference.
 
 **Main results** (details in [Results](#results)):
 - **Clean images:** both models are equally accurate: StandardCNN 63.92 ± 0.29%, PCCNN 63.57 ± 0.12%. The difference is not significant.
@@ -167,7 +167,7 @@ cnn_vs_pc_cnn/
 | 3. Sample images | Reel and plunger vary most (close-ups to small parts of a scene); the cat almost always fills the image. | – |
 | 4. Image format | All 120,000 images open and are 64×64; about 1.8% are grayscale. | Every transform starts with `convert_to_rgb`. |
 | 5. Normalisation | Training set: mean (R, G, B) = 0.4802, 0.4481, 0.3975; std = 0.2764, 0.2689, 0.2816. | Used in every run (`src/utils/utils.py`). |
-| 6. Object size and position | Most objects are large and centred (67% fill at least 75% of the image), but volleyball and basketball are almost always small (median 12% and 19% of the image side). | Bounding boxes are only analysed, never used in training. |
+| 6. Object size and position | Most objects are large and centred (67% fill at least 75% of the image), but volleyball and basketball are almost always small (median 12% and 19% of the image side). | The final models do not use the bounding boxes (only the box-aware augmentation test runs 61–63 did, see Augmentation Selection). |
 | 7. Similar classes | Similar classes share the scene (volleyball / basketball) or the shape (reel / plunger / rocking chair). The 200 classes include 6 dog breeds, 3 cats, 10 vehicles and 3 balls. | Expect confusions between them (they appear, see [Clean results](#clean-results)). |
 | 8. Duplicates and label conflicts | 39 groups of identical images (78 of 120,000); the 7 train–val pairs all have different labels. | All images kept: nothing leaks with the same label (54 conflicting labels = 0.05% label noise). |
 | 9. MixUp and CutMix | Why they are weak here: see [Augmentation Selection](#augmentation-selection). | The final runs use ResizeMix. |
@@ -254,9 +254,9 @@ Parameters include the BatchNorm γ, β. Receptive field in input pixels.
 
 ### PCCNN
 
-`src/model/pc_cnn.py` (class `PCCNN`). The Standard CNN (same layers, start weights, dropout and training) plus predictive coding at every conv layer.
+`src/model/pc_cnn.py` (class `PCCNN`). StandardCNN (same layers, start weights, dropout and training) plus predictive coding at every conv layer.
 
-- Cycle 0 = one feedforward pass (= the Standard CNN). Then **7 cycles**, in training and at test:
+- Cycle 0 = one feedforward pass (= StandardCNN). Then **7 cycles**, in training and at test:
   1. **Top-down:** each layer predicts the layer below, p = Wᵀr, and the layer moves toward the prediction.
   2. **Bottom-up:** the prediction error e = r − p goes up through W and corrects the layer above.
 - **Per conv, not per block, tied weights:** each of the 8 convs has its own top-down prediction, the transposed conv with that conv's own weight (`conv_transpose2d`).
@@ -274,7 +274,7 @@ Parameters include the BatchNorm γ, β. Receptive field in input pixels.
 | | conv8 (dilation 2) | r7 → r8 (512×8×8) | r8 → r7 | 512 | – (top layer) |
 | | | | | **1,440** | **928** |
 
-**Extra compared with the Standard CNN**
+**Extra compared with StandardCNN**
 - **Parameters:** only the rates, 2,368 (a = bottom-up step per channel of r1..r8, b = top-down step per channel of r1..r7). Total 2,712,744.
 - **Not learned (buffers):** λ per layer (top eigenvalue of WᵀW with the BatchNorm scale included, sets the step a/λ) and its 8 power-iteration vectors.
 - **Training:** the same loss, optimizer and schedule; backprop runs through all cycles. Hidden dropout uses one mask for all cycles.
@@ -748,7 +748,7 @@ Exactly the same accuracy after every cycle, in all 11 conditions and all 3 seed
 
 **What this means**
 - **The difference between the two models comes from the cycles:** they raise PCCNN's robustness under moderate noise, more under Gaussian than under salt-and-pepper noise, and so lift it above StandardCNN under Gaussian noise but not under salt-and-pepper noise.
-- **But PCCNN uses prediction-error correction in one layer only** (the top layer), not through the whole hierarchy as designed, and only under moderate noise.
+- **But PCCNN uses prediction error correction in one layer only** (the top layer), not through the whole hierarchy as designed, and only under moderate noise.
 - **Why salt-and-pepper noise hurts PCCNN more is not answered here.** The cycles help under salt-and-pepper noise too, only less, and most of the gap is already there after one pass (seed 21). The knockouts rule out explanations that work through layers 1–6, such as the max-pool winners being fixed from the noisy first pass.
 
 Tables: `results/pc_cnn/cycles/accuracy_by_cycle.csv`, `cycle_effect.csv`, `prediction_errors_by_cycle.csv`, `learned_rates.csv`, `knockouts.csv`.
@@ -780,21 +780,22 @@ Tables: `results/compute_cost/compute_cost.csv`, `compute_cost_vs_standard_cnn.c
 ### Conclusion
 
 **Answer to the research question** (see [Overview](#overview)): **very little, and the direction depends on the noise type.** With the same layers, training and clean accuracy (63.92% vs 63.57%):
-- Under Gaussian noise the PC-CNN is about 1 point more accurate (std 0.1 and 0.2).
+- Under Gaussian noise PCCNN is about 1 point more accurate (std 0.1 and 0.2).
 - Under salt-and-pepper noise it is 1.3–1.8 points less accurate (0.05 and 0.1).
 - Over all levels the corruption error is the same (mCE 1.001).
 - The differences are consistent across images and classes, but with 3 seeds they are not larger than the variation between training runs (paired t-test).
-- The differences come from the PC-CNN's cycles, through the bottom-up correction of its top layer.
-- The PC-CNN costs 15–23× more compute per test image.
+- The differences come from PCCNN's cycles, through the bottom-up correction of its top layer.
+- PCCNN costs 15–23× more compute per test image.
 
 **The hypothesis, part by part**
 1. **Noise lowers both models: supported.** Both noise types lower both models a lot, to near chance from level 0.3 on.
-2. **The PC-CNN behaves differently: partly supported.** It differs by 1–2 points, in opposite directions for the two noise types (better under Gaussian, worse under salt-and-pepper noise), and only the image-level tests find it (see the Answer above). So the PC-CNN is not more robust in general.
-3. **The reason is its prediction-error correction and iterative inference: supported, with limits.** The 7 cycles raise the PC-CNN's robustness under moderate noise, more under Gaussian than under salt-and-pepper noise, which explains the direction of the differences. But the correction works only in the top layer (the rates of layers 1–6 shrank to what weight decay alone leaves), the cycles help only under moderate noise, and the reason why salt-and-pepper noise hurts the PC-CNN more is not answered.
+2. **PCCNN behaves differently: partly supported.** It differs by 1–2 points, in opposite directions for the two noise types (better under Gaussian, worse under salt-and-pepper noise), and only the image-level tests find it (see the Answer above). So PCCNN is not more robust in general.
+3. **The reason is its prediction error correction and iterative inference: supported, with limits.** The 7 cycles raise PCCNN's robustness under moderate noise, more under Gaussian than under salt-and-pepper noise, which explains the direction of the differences. But the correction works only in the top layer (the rates of layers 1–6 shrank to what weight decay alone leaves), the cycles help only under moderate noise, and the reason why salt-and-pepper noise hurts PCCNN more is not answered.
 
 **Limitations**
 - 3 seeds per model, so the paired t-test has little power.
 - One small model (2.7M parameters) and one dataset (Tiny ImageNet, 64×64).
+- The backbone, training settings and augmentation were chosen with StandardCNN and used unchanged for PCCNN, so they may suit StandardCNN better (the similar clean accuracy suggests the effect is small).
 - The validation images are also the test set (the test labels are not public). The model, its settings and the evaluated checkpoint were chosen on them, so the absolute accuracies may be a little optimistic; it is the same for both models, so the comparison stays fair.
 - Two noise types, at test only; no model was trained with noise.
 - One pass (cycle 0) is not a model without predictive coding, because PCCNN's weights were trained with the cycles. The cycles' effect is measured inside the trained PCCNN.
@@ -804,10 +805,12 @@ Tables: `results/compute_cost/compute_cost.csv`, `compute_cost_vs_standard_cnn.c
 
 **Future work**
 - More seeds per model (about 10), so the paired t-test can find differences of about 1 point.
+- Training settings and augmentation tuned for PCCNN as well, to check that settings chosen with StandardCNN did not favour it.
+- A StandardCNN with about the same compute as PCCNN, to test whether extra compute alone gives the gain under Gaussian noise.
 - No weight decay on the rates, and a prediction (reconstruction) loss next to the classification loss, so that the lower layers learn to use the top-down predictions.
 - A control model with the same cycles but without the prediction error, to test whether the prediction error itself is the reason.
 - A larger dataset with more images per class (Tiny ImageNet has 500 training images per class).
-- Larger models, to see whether the difference between the CNN and the PC-CNN changes with model size.
+- Larger models, to see whether the difference between StandardCNN and PCCNN changes with model size.
 - Other corruptions, for example blur, contrast and JPEG compression.
 - Training with noise.
 
@@ -819,9 +822,9 @@ The next three sections explain why the setup above was chosen.
 
 ### StandardCNN Selection
 
-How the architecture and the training settings of the Standard CNN were chosen (the final model: StandardCNN above).
+How the architecture and the training settings of StandardCNN were chosen (the final model: StandardCNN above).
 
-All runs: Standard CNN, 200 classes, seed 42, 100 epochs unless noted. Notebooks and checkpoints: `archive/_01_z_cnn/`.
+All runs: StandardCNN, 200 classes, seed 42, 100 epochs unless noted. Notebooks and checkpoints: `archive/_01_z_cnn/`.
 
 The columns (also used in Model Size and Augmentation Selection):
 - **Val:** accuracy on the validation images, mean of the last 5 epochs (96–100; run 11: 146–150).
@@ -868,7 +871,7 @@ All rows except the final model used 450 train / 100 val images per class (from 
 | Learning rate | 0.05, cosine down to 1e-5 | Not tuned separately. |
 | Weight decay | 1e-4 | 1e-5 was 2.5 lower. 5e-4 was the best on the 8M model (run 15: 67.18, +1.2), but it did not help on the 2.7M model in our test. |
 | Dropout | Dropout2d 0.15 / 0.25 after levels 3 / 4, dense 0.35 | Without block dropout (run 08: 65.89) the gap is the largest (33.2). All dropout levels ended within about 1 point (0.10 / 0.20, run 09: 67.09); 0.15 / 0.25 was the base of the later runs (11, 13, 14, 15). |
-| Epochs | 100 | Converged by epoch 100: in the final runs the last 10 epochs add only +0.4 to +0.9 points. 150 epochs gave +1.8 on the 8M model for 1.5× the time (PC-CNN: about 114 h instead of 76 h per seed). Shorter runs mislead: run 15 was 10.9 points behind run 10 at epoch 50 but ended 1.2 higher. |
+| Epochs | 100 | Converged by epoch 100: in the final runs the last 10 epochs add only +0.4 to +0.9 points. 150 epochs gave +1.8 on the 8M model for 1.5× the time (PCCNN: about 114 h instead of 76 h per seed). Shorter runs mislead: run 15 was 10.9 points behind run 10 at epoch 50 but ended 1.2 higher. |
 | Batch size | 64 | Not tuned. |
 
 | Used for | Paper |
@@ -885,7 +888,7 @@ All rows except the final model used 450 train / 100 val images per class (from 
 
 **Why a small model (2.7M parameters) and not the 8M model or a higher-parameter model**
 
-An earlier Standard CNN had 8.0M parameters (the 10-conv model in StandardCNN Selection above). We compared it with the 2.7M model (8 convs) that is used for all experiments.
+An earlier standard CNN had 8.0M parameters (the 10-conv model in StandardCNN Selection above). We compared it with the 2.7M model (8 convs) that is used for all experiments.
 
 **The two models** (seed 42, 100 epochs, 200 classes; columns as in StandardCNN Selection above):
 
@@ -910,7 +913,7 @@ Compute: 1 MAC = one multiply-add = 2 FLOPs; conv and linear layers only, for on
 |---|---|
 | Training time | PCCNN runs 7 extra cycles through every conv, so it gets slower as the CNN gets bigger. About 27 days of training was too long before the thesis deadline; about 10 days fits. |
 | Less overfitting | The 8M model is 2 points better on validation but overfits more: gap 26.39 vs 19.12 (20.83 even with weight decay 5e-4, run 15), although it mixed more (75% of batches vs 50% of images). |
-| The question is relative | The thesis asks how the CNN and the PC-CNN differ in robustness to noise (which one is more robust), with the same backbone. That comparison is fair at any size, so the 8M model's 2 extra points of clean accuracy are not needed. |
+| The question is relative | The thesis asks how StandardCNN and PCCNN differ in robustness to noise (which one is more robust), with the same backbone. That comparison is fair at any size, so the 8M model's 2 extra points of clean accuracy are not needed. |
 
 <img src="assets/divider.svg" width="100%" height="2" alt="">
 
@@ -918,7 +921,7 @@ Compute: 1 MAC = one multiply-add = 2 FLOPs; conv and linear layers only, for on
 
 How the training augmentation was chosen. Final choice: **run 39, ResizeMix on 50% of images**; its steps are in the Augmentation pipeline, under Experiments Chosen above.
 
-**How it was chosen.** The Standard CNN overfits: even with MixUp + CutMix (run 33) it gets 84% on the training images (without augmentation) but 64% on validation, a 20-point gap. So we compared mixing augmentations as regularisers. Most errors were on small or off-centre objects, so some runs target those. All runs: the Standard CNN, 100 epochs, seed 42; columns as in StandardCNN Selection. Notebooks and checkpoints: `archive/_01_z_cnn/_05_cnn/`.
+**How it was chosen.** StandardCNN overfits: even with MixUp + CutMix (run 33) it gets 84% on the training images (without augmentation) but 64% on validation, a 20-point gap. So we compared mixing augmentations as regularisers. Most errors were on small or off-centre objects, so some runs target those. All runs: StandardCNN, 100 epochs, seed 42; columns as in StandardCNN Selection. Notebooks and checkpoints: `archive/_01_z_cnn/_05_cnn/`.
 
 The data analysis (`01_eda.ipynb`, section 9) also showed why MixUp and CutMix are weak here: only 33% of MixUp draws mix the two images by more than 10%, and CutMix often covers a small object but keeps its label (for small objects, 22.7% of CutMix labels are misleading: at least half of the object is hidden but it still gets half or more of the label). ResizeMix keeps the whole pasted image and labels by area.
 
